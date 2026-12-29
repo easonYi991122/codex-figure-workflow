@@ -70,7 +70,7 @@ def _windows_browser(cmd):
             si = StartupInfoEx(cb=c.sizeof(StartupInfoEx), attributes=c.addressof(attrs))
             pi = ProcessInfo()
             line = c.create_unicode_buffer(subprocess.list2cmdline(cmd))
-            k.SetErrorMode(k.GetErrorMode() | 0x8003)  # 浏览器继承这个设置：万一崩了也不弹“应用程序错误”
+            k.SetErrorMode(k.GetErrorMode() | 0x8003)  # 尽量少弹系统报错框。在 Codex 沙箱里实测不管用，防弹窗靠的是沙箱里不开浏览器
             check(k.CreateProcessW(None, line, None, None, False, subprocess.CREATE_NO_WINDOW | 0x80000,
                                    None, None, c.byref(si), c.byref(pi)))
             k.CloseHandle(HANDLE(pi.thread))
