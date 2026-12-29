@@ -1,0 +1,9 @@
+{
+ "verdict": "GO",
+ "claims": [],
+ "must_draw": [
+  "雨从云底落下",
+  "地下水流向海"
+ ],
+ "must_not": []
+}

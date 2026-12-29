@@ -1,0 +1,13 @@
+# 复核任务单 · <图号> 第 <n> 轮 · <figure-check 组件 / figure-check 整图 / science-check>
+
+- 先只打开待审图，记下首读。<组件 id 及文件或整图 layout/layout.svg，成品尺寸、原大预览、放大图 qa/render.png>
+
+## 首读后再看
+- 读图问题与核对依据（组件单或内容卡）：
+- 可打开的参照及对应部位：
+- 实测（适用时给 measure.json、gaps.json）：
+- 仍有效的作者原话（逐字）、上一版（如有）：
+- 科学要求：`science/verdict.json`，正文摘录：`input/`
+- 只写入：整图 `figures/<图号>/r<n>/check/<figure 或 science>/`，组件只回报、不写文件。
+
+不附绘制方自评或上次评级。

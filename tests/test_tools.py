@@ -1,0 +1,493 @@
+"""python -m unittest discover tests   约一分钟，一次只跑一套。要用真浏览器的几件事在开头一起并行跑。"""
+import http.client, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, zipfile
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent; TOOLS = HERE.parent / "tools"
+TMP = Path(tempfile.mkdtemp(prefix="figtest_")).resolve(); os.environ["FIG_ROOT"] = str(TMP); os.environ.pop("FIG_TEST", None)
+sys.dont_write_bytecode = True; sys.path.insert(0, str(TOOLS))
+from figlib import core, render, serve
+
+NS = 'xmlns="http://www.w3.org/2000/svg"'
+GOOD = f'<svg {NS} viewBox="0 0 60 40"><rect data-gap="bg" width="60" height="40" fill="#fff"/><circle data-gap="item" id="dot" cx="15" cy="20" r="6" fill="#28c"/><text data-gap="item" id="t" x="30" y="21" font-family="Arial" font-size="4">Label</text></svg>'
+BAD = {"covered": GOOD.replace("</svg>", '<rect data-gap="bg" x="28" y="15" width="16" height="9"/></svg>'),  # 黑块盖住字
+       "blank": f'<svg {NS} viewBox="0 0 60 40"><rect data-gap="item" id="r" x="5" y="5" width="50" height="30" fill="#fff"/></svg>',
+       "text": f'<svg {NS} viewBox="0 0 60 40" font-family="Arial" font-size="4"><g id="x"/><g id="x"/><circle cx="50" cy="30" r="4"/><text x="5" y="10">First</text><text x="8" y="11">Second</text><text x="55" y="20">Outside</text><text x="5" y="30" font-size="1">tiny</text><text x="5" y="36" font-family="No Such Font">font</text><text x="25" y="36">\u4e2d</text><image href="photo.png" width="5" height="5"/></svg>'}
+H = 'xmlns:h="http://www.w3.org/1999/xhtml"'; X = "http://127.0.0.1:9/x"  # 没有程序监听的地址
+BAD["hostile"] = GOOD.replace("<svg ", f"<svg {H} ").replace("</svg>", f'<h:meta http-equiv="refresh" content="0;url={X}"/><g id="u" data-gap="bg" onclick="1" style="fill:url({X}1)"/>' + "".join(f"<style>{c}</style>" for c in (
+    f'@import "{X}2";', f".a{{fill:url('{X}3')}}", f'.b{{background:image-set("{X}4" 1x)}}', f".c{{background:u\\72l({X}5)}}", f"@\\69mport '{X}6';")) + "</svg>")
+SAFE = GOOD.replace("<text", '<style>@namespace url(http://www.w3.org/2000/svg); .a{fill:url(#g)} .b{background:url("data:image/png;base64,AA/@import+http")} .c{background:image-set(url("data:image/png;base64,AA") 1x type("image/png"))}</style><text')
+BAD["more"] = f'<svg {NS} viewBox="0 0 60 40" font-family="Arial" font-size="4"><text id="a" data-gap="item" x="5" y="8">Big <tspan font-size="1">tiny</tspan></text><text id="s" data-gap="item" x="5" y="16">CO<tspan font-size="1.5" baseline-shift="sub">2</tspan></text><text id="b" data-gap="item" x="55" y="24">Loose<tspan x="5" dy="0">in</tspan></text><text id="c" data-gap="item" x="5" y="32"><tspan font-family="No Such Font">zz</tspan> ok</text><text id="d" data-gap="item" x="30" y="70" transform="scale(1 .5)">flat</text><circle data-gap="itme" id="typo" cx="50" cy="8" r="3"/></svg>'
+BAD["huge"] = GOOD.replace('viewBox="0 0 60 40"', 'viewBox="0 0 6000 4000"')
+JOBS, HELPER, PORT = {}, None, None
+
+
+def fig(*args, **env):
+    r = subprocess.run([sys.executable, str(TOOLS / "fig.py"), *map(str, args), "--json"], capture_output=True, text=True, encoding="utf-8", env={**os.environ, **env}, cwd=TMP, timeout=200)
+    try: out = json.loads(r.stdout)
+    except ValueError: out = r.stdout + r.stderr
+    return r.returncode, out
+
+
+HOSTILE_PAGE = f'''<svg {NS} {H} viewBox="0 0 60 40" onload="document.title='PWN'"><script>document.title='PWN'</script><h:meta http-equiv="refresh" content="0;url={X}"/><style>.k{{fill:red; &amp; ~ button{{display:none}}}} @media all{{button{{display:none}}}} }} #ui-fb{{display:none}} text{{fill:blue}}</style>
+<g id="ui-title"><text x="5" y="9">T</text></g><g id="cloud"><rect class="k" x="5" y="5" width="9" height="9"/></g></svg>'''
+
+
+def dump(path):
+    """用真浏览器打开一页，返回它的 DOM。和正式渲染一样占名额、随父进程一起关。"""
+    if render.sandboxed(): raise unittest.SkipTest("沙箱里不能开浏览器")
+    run = "import subprocess, sys; from pathlib import Path; b = subprocess.run(sys.argv[2:], capture_output=True).stdout; p = Path(sys.argv[1]); p.with_suffix('.part').write_bytes(b); p.with_suffix('.part').replace(p)"
+    with render.slot(), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        out = Path(t) / "dom"; end = time.monotonic() + 60
+        with render._browser([sys.executable, "-c", run, str(out), render.find_browser(), "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={t}/p", "--virtual-time-budget=4000", "--dump-dom", f"http://localhost:{PORT}{path}"]):
+            while not out.exists() and time.monotonic() < end: time.sleep(.1)
+        return out.read_bytes().decode("utf-8", "replace")
+
+
+def setUpModule():
+    global HELPER, PORT
+    core.write_atomic(core.TEMPLATE, "# 内容卡\n- 说明什么：\n".encode()); shutil.copytree(HERE.parent / "examples", TMP / "examples", ignore=shutil.ignore_patterns("answers"))
+    for n, s in {"good": GOOD, "safe": SAFE, **BAD}.items(): (TMP / f"{n}.svg").write_text(s, encoding="utf-8")
+    ex = ThreadPoolExecutor(6); broken = {"FIG_BROWSER": sys.executable}  # 命令自己要是去开浏览器就会失败
+    JOBS["no_helper"] = fig("check", TMP / "good.svg", TMP / "q0", **broken)  # 助手还没开
+    HELPER = subprocess.Popen([sys.executable, str(TOOLS / "fig.py"), "serve", "--port", "0"], stdout=subprocess.PIPE, text=True, encoding="utf-8", env=os.environ); unittest.addModuleCleanup(stop_helper)
+    PORT = int(re.search(r"localhost:(\d+)", HELPER.stdout.readline())[1])
+    go = lambda k, *a, **e: JOBS.__setitem__(k, ex.submit(fig, *a, **e))
+    go("known", "check", HERE / "gap_known.svg", TMP / "known"); go("good", "check", TMP / "good.svg", TMP / "ok"); go("safe", "check", TMP / "safe.svg", TMP / "safe", "--dpi", 200); go("queued", "check", TMP / "good.svg", TMP / "q1", **broken)
+    for n in BAD: go(n, "check", TMP / f"{n}.svg", TMP / n, "--dpi", 300, *(["--no-gap"] if n == "text" else []))
+    go("pptx", "pptx", TMP / "good.svg", TMP / "o.pptx"); go("sheet", "sheet", TMP / "s.png", TMP / "good.svg", TMP / "covered.svg", **broken)
+    d = core.new("P1", "恶意图", 60, 40)  # 审阅页用真浏览器打开一次
+    core.write_atomic(d / "r1/layout/layout.svg", HOSTILE_PAGE.encode()); JOBS["page"] = ex.submit(dump, "/P1/")
+    ex.shutdown(wait=False)
+
+
+def stop_helper():
+    for j in JOBS.values():  # 先等画完再关助手
+        if not isinstance(j, tuple): j.exception()
+    HELPER.kill(); HELPER.wait(); HELPER.stdout.close(); shutil.rmtree(TMP, ignore_errors=True)
+
+
+def job(k): return JOBS[k] if isinstance(JOBS[k], tuple) else JOBS[k].result()
+
+
+class Check(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows Job Object")
+    def test_browser_dies_with_parent(self):
+        import ctypes, time
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = ctypes.c_void_p
+        parent = """
+import sys, time
+from figlib import render
+with render._browser(sys.argv[1:]) as alive:
+    time.sleep(30)
+"""
+        child = "import os, sys, time; from figlib.core import write_atomic; write_atomic(sys.argv[1], str(os.getpid()).encode()); time.sleep(30)"
+        with tempfile.TemporaryDirectory(dir=TMP) as d:
+            pid = Path(d) / "pid"
+            with subprocess.Popen([sys.executable, "-c", parent, sys.executable, "-c", child, pid], cwd=TOOLS) as p:
+                try:
+                    end = time.monotonic() + 10
+                    while not pid.exists() and p.poll() is None and time.monotonic() < end: time.sleep(.05)
+                    self.assertTrue(pid.exists(), "子进程没有启动")
+                    h = ctypes.c_void_p(k.OpenProcess(0x100001, False, int(pid.read_text())))  # 等待、终止
+                    self.assertTrue(h, ctypes.get_last_error())
+                    try:
+                        self.assertEqual(k.WaitForSingleObject(h, 0), 258)  # 仍在运行
+                        p.kill(); p.wait(5)
+                        self.assertEqual(k.WaitForSingleObject(h, 5000), 0)
+                    finally:
+                        if k.WaitForSingleObject(h, 0) == 258: k.TerminateProcess(h, 1)
+                        k.CloseHandle(h)
+                finally: p.kill()
+
+    def test_known_gaps(self):
+        self.assertEqual(job("known")[0], 1); d = core.read_json(TMP / "known/gaps.json"); got = {(r["type"], r["a"], r["b"]): r["gap_mm"] for r in d["to_fix"]}
+        want = {("canvas_edge", "e", "canvas"): 0, ("crosses_edge", "e", "panel"): 0, ("link_over_text", "l1", "txt"): 0, ("frame_edge", "d", "panel"): .3, ("gap", "a", "b"): .5, ("gap", "clipped", "h"): .6, ("frame_edge", "nearbox", "panel"): .5}
+        self.assertEqual(set(got), set(want))
+        for k, v in want.items(): self.assertAlmostEqual(got[k], v, delta=.08, msg=k)
+        self.assertEqual((sorted(d["unmarked"]), d["empty"], [(r["a"], r["b"]) for r in d["allowed"]]), (["forgot", "lost"], ["faint"], [("f", "g")])); self.assertIn("f", d["links_touch"]["l2"])
+
+    def test_good(self):
+        code, r = job("good"); self.assertEqual((code, r["problems"]), (0, {}))
+        for n in ("measure.json", "gaps.json"): self.assertEqual(core.read_json(TMP / "ok" / n)["svg_sha256"], core.sha256(TMP / "good.svg"))
+
+    def test_black_block_and_blank(self):
+        self.assertIn("Label", job("covered")[1]["problems"]["render_problems"][0]); self.assertIn("整图", job("blank")[1]["problems"]["render_problems"][0])
+
+    def test_glyphs_drawn_as_blocks(self):
+        from PIL import Image, ImageDraw
+        from figlib.check import render_problems
+        im = Image.new("RGB", (600, 400), "#fff"); d = ImageDraw.Draw(im); t = {"text": "abc", "x": 10, "y": 10, "w": 20, "h": 6, "fill": "rgb(0, 0, 0)", "approx": False}
+        for x in (102, 170, 238): d.rectangle((x, 104, x + 58, 156), fill="#000")
+        self.assertIn("色块", render_problems(im, [t], [0, 0, 60, 40])[0])
+
+    def test_lines_on_top_of_each_other(self):
+        from unittest import mock
+        from PIL import Image
+        from figlib import check
+        measure = mock.patch.object(check, "missing_glyphs", lambda T: [])(check.measure)
+        t = lambda y: {"id": "t", "text": f"line{y}", "x": 5, "y": y, "w": 20, "h": 4, "pt": 9, "font": "Arial", "font_ok": True, "fill": "", "approx": False, "chars": {}}
+        run = lambda *y: measure({"texts": [t(v) for v in y], "vb": [0, 0, 60, 40], "dup": [], "unsupported": []}, Image.new("RGB", (60, 40)), 7)["text_overlaps"]
+        self.assertEqual((len(run(5, 5)), len(run(5, 8.6))), (1, 0))
+
+    def test_text_problems(self):
+        code, r = job("text"); p = r["problems"]; self.assertEqual(code, 1); self.assertFalse((TMP / "text/gaps.json").exists())
+        self.assertEqual(set(p) - {"missing_glyphs"}, {"fonts", "below_min_pt", "text_overlaps", "out_of_canvas", "duplicate_ids", "unsupported"}); self.assertEqual((p["fonts"], p["duplicate_ids"], p["out_of_canvas"]), (["No Such Font"], ["x"], ["Outside"]))
+        if sys.platform == "win32": self.assertIn("U+4E2D", p["missing_glyphs"][0])
+
+    def test_external_in_css(self):
+        code, r = job("hostile"); u = "\n".join(r["problems"]["unsupported"]); self.assertEqual(code, 1)
+        for k in ("HTML 元素 meta", "onclick", *(f":9/x{i}" for i in range(1, 7))): self.assertIn(k, u)
+        self.assertEqual(job("safe")[1]["problems"], {})
+
+    def test_text_runs_and_marks(self):
+        code, r = job("more"); p = r["problems"]; small = "\n".join(p["below_min_pt"]); self.assertEqual(code, 1)
+        self.assertIn("Big tiny", small); self.assertIn("flat", small); self.assertNotIn("CO2", small)  # 句中的小字、压扁的字都要报，下标不报
+        self.assertEqual((p["fonts"], p["out_of_canvas"]), (["No Such Font"], ["Loose"])); self.assertIn("itme", p["unmarked"][0])
+
+    def test_too_big(self):
+        code, r = job("huge"); self.assertEqual(code, 2); self.assertIn("太大", r["error"])
+
+    def test_queue(self):
+        code, r = job("no_helper"); self.assertEqual(code, 3); self.assertIn("请先启动助手", r["error"])
+        code, r = job("queued"); self.assertEqual(code, 0); self.assertTrue((TMP / "q1/render.png").stat().st_size > 1000)
+        self.assertEqual(job("sheet")[0], 0); self.assertEqual([*(TMP / ".helper/queue").iterdir()], [])
+
+    def test_outputs_keep_sources(self):
+        from figlib.pptx import write_pptx
+        d = core.new("O1", "输出", 60, 40); core.write_atomic(d / "input/a.svg", GOOD.encode()); (d / "final_20260101").mkdir(); png = TMP / "src.png"; fb = d / "feedback.json"
+        from PIL import Image
+        Image.new("RGB", (4, 4), "red").save(png); raw = png.read_bytes(), fb.read_bytes(); self.assertEqual(fig("sheet", TMP / "copy.png", png)[0], 0)
+        for a in (("check", d / "input/a.svg", d / "input"), ("check", d / "input/a.svg", d / "final_20260101"), ("pptx", d / "input/a.svg", d / "input/a.svg"), ("sheet", png, png), ("sheet", fb, png), ("pptx", d / "input/a.svg", fb), ("check", d / "input/a.svg", TMP / "o9", "--min", 800)): self.assertEqual(fig(*a)[0], 2, a)
+        self.assertEqual(((d / "input/a.svg").read_bytes(), png.read_bytes(), fb.read_bytes()), (GOOD.encode(), *raw))
+        (TMP / "sp.svg").write_text(GOOD.replace('viewBox="0 0 60 40"', 'width = "60mm" height = "40mm" viewBox = "0 0 60 40"')); write_pptx(TMP / "sp.svg", png, TMP / "sp.pptx")
+        with zipfile.ZipFile(TMP / "sp.pptx") as z: self.assertEqual(ET.fromstring(z.read("ppt/media/image2.svg")).get("width"), "60mm")
+
+    def test_pptx(self):
+        self.assertEqual(job("pptx")[0], 0)
+        with zipfile.ZipFile(TMP / "o.pptx") as z:
+            self.assertIsNone(z.testzip()); names = set(z.namelist())
+            for n in names:
+                if n.endswith((".xml", ".rels", ".svg")): ET.fromstring(z.read(n))
+                if n.endswith(".rels"):
+                    base = Path(n).parent.parent
+                    for r in ET.fromstring(z.read(n)): self.assertIn(os.path.normpath(base / r.get("Target")).replace("\\", "/"), names)
+            sl = z.read("ppt/slides/slide1.xml").decode(); self.assertIn("svgBlip", sl); self.assertIn('cx="2160000" cy="1440000"', z.read("ppt/presentation.xml").decode())
+            self.assertFalse([n for n in names if n.startswith("docProps")]); self.assertTrue(z.read("ppt/media/image1.png").startswith(b"\x89PNG"))
+
+
+def make(name):
+    """一张各道闸门都已满足的图，除了 final 确认。"""
+    d = core.new(name, "测试", 60, 40); r = d / "r1"; svg = r / "layout/layout.svg"; w = core.write_json; core.write_atomic(r / "draft/A/layout.svg", GOOD.encode())
+    core.write_atomic(d / "content_card.md", b"# card\n"); core.write_atomic(svg, GOOD.encode()); core.write_atomic(r / "components/dot/component.svg", GOOD.encode()); sha = core.sha256(svg)
+    w(d / "science/verdict.json", {"verdict": "GO"}); core.confirm(name, "content", "可以", ["content_card.md", "r1/draft/A/layout.svg"]); core.confirm(name, "components", "都行", ["r1/components"])
+    shutil.copyfile(TMP / "good.svg", r / "layout/qa/render.png") if (r / "layout/qa").mkdir(parents=True) is None else None  # 内容不重要，freeze 只复制
+    for n in ("measure.json", "gaps.json"): w(r / "layout/qa" / n, {"ok": True, "svg_sha256": sha, "min_mm": .8, "min_pt": 7, "dpi": 600, "png_sha256": core.sha256(r / "layout/qa/render.png")})
+    w(r / "check/figure/verdict.json", {"verdict": "pass", "svg_sha256": sha}); w(r / "check/science/verdict.json", {"verdict": "GO", "svg_sha256": sha, "science_sha256": core.sha256(d / "science/verdict.json")})
+    return d
+
+
+class Gate(unittest.TestCase):
+    def blocked(self, d, first, word):
+        """从 first 步开始拦，前一步不受影响。"""
+        self.assertEqual(core.gate(d.name, first - 1), []); m = core.gate(d.name, first); self.assertIn(word, "".join(m)); self.assertIn(word, "".join(core.gate(d.name, 10)))
+
+    def test_every_rule(self):
+        d = make("G1"); L = d / "r1/layout"; final = lambda: core.confirm("G1", "final", "定稿", ["r1/layout/layout.svg"]); self.assertEqual(core.gate("G1", 9), []); self.blocked(d, 10, "定稿"); final(); self.assertEqual(core.gate("G1", 10), [])
+        files = [(d / "science/verdict.json", {"verdict": "NO_GO"}, 2, "NO_GO"), (L / "qa/measure.json", {"ok": False, "min_pt": 7, "svg_sha256": core.sha256(L / "layout.svg")}, 8, "不合格"), (L / "qa/gaps.json", {"ok": True, "svg_sha256": "0"}, 8, "不是现在的"),
+                 (d / "r1/check/figure/verdict.json", {"verdict": "fix"}, 9, "fix"), (d / "r1/check/science/verdict.json", {"verdict": "GO", "svg_sha256": "0"}, 9, "不是现在的"), (d / "r1/check/science/verdict.json", {"verdict": "GO", "svg_sha256": core.sha256(L / "layout.svg"), "science_sha256": "0"}, 9, "不是按现在的")]
+        for p, bad, step, word in files:
+            old = p.read_bytes(); core.write_json(p, bad); self.blocked(d, step, word); p.unlink(); self.blocked(d, step, "缺"); p.write_bytes(old); self.assertEqual(core.gate("G1", 10), [])
+        for p, step, word in ((d / "content_card.md", 4, "文件变了"), (d / "r1/draft/A/layout.svg", 4, "文件变了"), (d / "r1/components/dot/component.svg", 7, "dot")):  # 确认后文件变了
+            old = p.read_bytes(); p.write_bytes(old + b" "); self.blocked(d, step, word); p.write_bytes(old); self.assertEqual(core.gate("G1", 10), [])
+        core.feedback_add("G1", "字太小"); self.blocked(d, 10, "第 1 条"); core.feedback_set("G1", 1, "done", "放大了"); self.assertIn("增加或改判", "".join(core.gate("G1", 10))); core.confirm("G1", "final", "测试", ["r1/layout/layout.svg"], by="test"); self.assertIn("增加或改判", "".join(core.gate("G1", 10))); final(); self.assertEqual(core.gate("G1", 10), [])
+        (L / "layout.svg").write_bytes(GOOD.encode() + b" "); m = "".join(core.gate("G1", 10)); self.assertIn("重跑 check", m); self.assertIn("要重查", m); self.assertIn("定稿确认之后文件变了", m)
+
+    def test_final_covers_content_and_png(self):
+        d = make("G7"); core.confirm("G7", "final", "定稿", ["r1/layout/layout.svg"]); self.assertEqual(core.gate("G7", 10), []); p = d / "r1/layout/qa/render.png"; old = p.read_bytes()
+        p.write_bytes(b"other"); self.assertIn("render.png", "".join(core.gate("G7", 10))); p.write_bytes(old); q = p.parent / "measure.json"; m = core.read_json(q); core.write_json(q, {**m, "dpi": 96}); self.assertIn("96 dpi", "".join(core.gate("G7", 10))); core.write_json(q, m)
+        core.write_atomic(d / "content_card.md", b"# changed\n"); core.confirm("G7", "content", "改了", ["content_card.md", "r1/draft"]); self.assertIn("定稿确认之后文件变了", "".join(core.gate("G7", 10)))
+
+    def test_nothing_lost_when_parallel(self):
+        core.new("G8", "并行", 60, 40)
+        with ThreadPoolExecutor(8) as ex: list(ex.map(lambda i: core.feedback_add("G8", f"意见{i}"), range(24)))
+        fb = core.read_json(core.FIGURES / "G8/feedback.json"); self.assertEqual((sorted(f["n"] for f in fb), len({f["text"] for f in fb})), (list(range(1, 25)), 24)); self.assertRaises(core.FigError, core.feedback_set, "G8", 1, "done")
+
+    def test_component_confirm_matches(self):
+        d = make("C2"); put = lambda p, b=GOOD.encode(): core.write_atomic(d / p, b); no = lambda *f: self.assertRaises(core.FigError, core.confirm, "C2", "components", "好", list(f))
+        put("r1/components/new/component.svg"); self.assertIn("new", "".join(core.gate("C2", 7)))  # 内容和 dot 一样，也要单独确认
+        put("r1/components/two/A/component.svg", b"<a/>"); put("r1/components/two/B/component.svg", b"<b/>"); no("r1/components")
+        serve.save_answers(d, {"round": 1, "submitted": True, "items": [{"id": "two", "cand": "B", "verdict": "通过"}, {"id": "new", "cand": "A", "verdict": "重画"}]})
+        no("r1/components/two/A/component.svg"); no("r1/components/new/component.svg"); core.confirm("C2", "components", "好", ["r1/components/two/B/component.svg"]); self.assertNotIn("two", "".join(core.gate("C2", 7)))
+        serve.save_answers(d, {"round": 1, "rev": 1, "items": [{"id": "two", "cand": "A", "verdict": "通过"}, {"id": "dot", "cand": "A", "verdict": "重画"}]}); m = "".join(core.gate("C2", 7)); self.assertIn("改了主意：dot、two", m)
+        for k in ("dot/component.svg", "two/B/component.svg"): put(f"r2/components/{k}", (d / f"r1/components/{k}").read_bytes())
+        self.assertIn("改了主意：dot、two", "".join(core.gate("C2", 7))); time.sleep(1.1); core.confirm("C2", "components", "还是用原来的", ["r2/components"]); self.assertEqual(core.gate("C2", 7), [])  # 原样复制到下一轮不算改过；作者重新同意才行
+
+    def test_svg_root(self):
+        cut = lambda s: s[slice(*core.svg_root(s) or (0, 0))]; t = time.monotonic()
+        for head in ("", "\ufeff", "<?xml version='1.0'?>\n<!-- <svg width='3'> -->", '<!DOCTYPE svg [<!ENTITY a "b>">]>\n', " " * 100000, "<!-- -->" * 2000): self.assertEqual(cut(head + '<svg a="x>y"><g/></svg>'), '<svg a="x>y">')
+        self.assertEqual(cut("<svg:svg xmlns:svg='u'/>"), "<svg:svg xmlns:svg='u'/>")
+        for s in ("<svg1>", "<html>", "", "<!--", "<svg " + "a='" * 50000, " " * 100000 + "<x"): self.assertIsNone(core.svg_root(s))
+        self.assertLess(time.monotonic() - t, 5)
+
+    def test_new_figure_and_new_round(self):
+        d = core.new("G2", "空", 60, 40); self.assertEqual(core.gate("G2", 1), []); self.assertIn("science", core.gate("G2", 2)[0]); self.assertEqual(len(core.gate("G2", 7)), 3); self.assertRaises(core.FigError, core.new, "G2", "x", 1, 1); self.assertRaises(core.FigError, core.new, "../x", "x", 1, 1)
+        d = make("G3"); core.confirm("G3", "final", "定稿", ["r1/layout/layout.svg"]); core.write_atomic(d / "r2/layout/layout.svg", GOOD.encode()); self.blocked(d, 8, "r2/layout/qa"); self.assertIn("不是当前这一版", "".join(core.gate("G3", 10)))
+
+    def test_confirm(self):
+        d = make("G4"); no = lambda *a, **k: self.assertRaises(core.FigError, core.confirm, "G4", *a, **k)
+        no("content", "  ", ["content_card.md", "r1/draft"]); no("content", "好", ["r1/draft"]); no("content", "好", ["content_card.md"]); no("components", "好", ["feedback.json"]); no("content", "好", ["no.md"]); no("components", "好", [str(TMP / "good.svg")]); no("final", "好", ["content_card.md"])
+        before = core.read_json(d / "state.json")["confirmations"]; code, _ = fig("confirm", "G4", "final", "--words", "定稿吧", "--files", "figures/G4/r1/layout/layout.svg", "--by", "test"); self.assertEqual(code, 0)
+        after = core.read_json(d / "state.json")["confirmations"]; self.assertEqual(after[:-1], before); self.assertEqual(after[-1]["words"], "定稿吧")
+        code, r = fig("gate", "G4", 10); self.assertEqual(code, 1); self.assertIn("不是作者确认", r["missing"][0]); self.assertEqual(fig("gate", "G4", 10, FIG_TEST="1")[0], 0)
+
+    def test_freeze(self):
+        d = make("G5"); self.assertEqual(fig("freeze", "G5")[0], 1); self.assertEqual([*d.glob("*final*")], []); core.confirm("G5", "final", "定稿", ["r1/layout/layout.svg"]); code, r = fig("freeze", "G5"); self.assertEqual(code, 0, r)
+        out = TMP / r["dir"]; man = core.read_json(out / "manifest.json"); self.assertEqual(set(man["files"]), {"layout.svg", "render.png", "G5.pptx", "content_card.md", "state.json"})
+        for n, h in man["files"].items(): self.assertEqual(core.sha256(out / n), h)
+        code, r2 = fig("freeze", "G5"); self.assertEqual((code, r2["dir"]), (0, r["dir"] + "_2")); self.assertEqual(core.read_json(out / "manifest.json"), man)
+        self.assertEqual(fig("status", "G5")[1]["step"], 10)
+
+    def test_components_accumulate(self):
+        d = make("C1"); put = lambda p, b: core.write_atomic(d / p, b); ok = lambda *f: core.confirm("C1", "components", "好", list(f)); bad = lambda: "".join(core.gate("C1", 7)); sun = "r2/components/sun/image.png"
+        put("r1/components/_work/component.svg", b"tmp"); put("r1/components/dot/_work/component.svg", b"tmp"); self.assertEqual(bad(), ""); self.assertEqual([c["id"] for c in serve.components(d)], ["dot"])  # _ 开头的不算
+        put("r1/components/dot/notes.json", b"{}"); self.assertRaises(core.FigError, ok, "r1/components/dot/notes.json"); self.assertRaises(core.FigError, ok, "r1/components/_work/component.svg")
+        put("r2/components/dot/component.svg", GOOD.encode()); self.assertEqual(bad(), "")  # 换轮次、内容没变：不用重新确认
+        put(sun, b"png1"); self.assertIn("：sun", bad()); ok(sun); self.assertEqual(bad(), ""); put(sun, b"png2"); self.assertIn("sun", bad()); ok(sun)
+        put("r2/components/two/A/component.svg", b"<a/>"); put("r2/components/two/B/component.svg", b"<b/>"); self.assertIn("two", bad()); ok("r2/components/two/B/component.svg"); self.assertEqual(bad(), "")
+        put("r2/components/empty/preview.png", b"p"); self.assertIn("empty", bad()); shutil.rmtree(d / "r2/components/empty"); (d / "r3/components/_work").mkdir(parents=True); self.assertIn("还没有组件", bad())
+
+    def test_limits(self):
+        d = make("L1"); qa = d / "r1/layout/qa"; self.assertEqual(core.gate("L1", 8), [])
+        for n, change, word in (("measure.json", {"min_pt": 6}, "最小字号"), ("gaps.json", {"min_mm": 0}, "最小间距"), ("gaps.json", {"min_mm": None}, "最小间距"), ("gaps.json", {"min_mm": float("nan")}, "最小间距"), ("measure.json", {"no_gap": True}, "--no-gap")):
+            old = core.read_json(qa / n); core.write_json(qa / n, {**old, **change}); self.blocked(d, 8, word); core.write_json(qa / n, old)
+        code, _ = fig("new", "L2", "--title", "t", "--width", 60, "--height", 40, "--min-mm", 1.5, "--min-pt", 5); self.assertEqual(code, 0)
+        from figlib.check import defaults
+        self.assertEqual((defaults(core.FIGURES / "L2/r1/layout/layout.svg"), defaults(d / "x.svg"), defaults(TMP / "x.svg")), ((1.5, 5), (.8, 7), (.8, 6))); self.assertRaises(core.FigError, core.new, "L3", "t", 60, 40, float("nan"))
+
+    def test_canvas_size(self):
+        d = make("CV1"); st = core.read_json(d / "state.json")
+        for change, bad in (({}, False), ({"height_mm": 50}, False), ({"width_mm": 120}, True), ({"height_mm": 30}, True)):
+            core.write_json(d / "state.json", {**st, **change}); self.assertEqual(any("画布" in m for m in core.gate("CV1", 8)), bad, change)
+        core.write_json(d / "state.json", st); f = d / "x.svg"
+        for a, bad in (('width="60mm" height="40mm"', False), ('width="6cm"', False), ('width="100%"', False), ('width="30mm" height="20mm"', True), ('width="60"', True)): f.write_text('<!-- <svg width="30mm"> -->' + GOOD.replace("<svg ", f"<svg {a} ")); self.assertEqual(bool(core.canvas_wrong(d, f)), bad, a)
+
+    def test_resize(self):
+        make("CV2"); core.resize("CV2", 120, 50, "改成 120 宽"); st = core.read_json(core.FIGURES / "CV2/state.json"); self.assertEqual((st["width_mm"], st["size_changes"][0]["from"]), (120, [60, 40])); self.assertTrue(any("画布" in m for m in core.gate("CV2", 8)))
+        with self.assertRaises(core.FigError): core.resize("CV2", 60, 40, " ")
+
+    def test_must_fix_left(self):
+        d = make("M1")
+        for k, extra in (("figure", {"issues": [{"level": "suggest"}, {"level": "must_fix"}]}), ("science", {"must_fix": ["箭头反了"]})):
+            p = d / f"r1/check/{k}/verdict.json"; old = core.read_json(p); core.write_json(p, {**old, **extra}); self.blocked(d, 9, "必须改"); core.write_json(p, {**old, "issues": [{"level": "suggest"}], "must_fix": []}); self.assertEqual(core.gate("M1", 9), [])
+
+    def test_template_card(self):
+        d = make("T1"); (d / "content_card.md").write_bytes(core.TEMPLATE.read_bytes().replace(b"\n", b"\r\n") + b"\n"); self.assertRaisesRegex(core.FigError, "空模板", core.confirm, "T1", "content", "好", ["content_card.md", "r1/draft/A/layout.svg"])
+
+    def test_step0_and_reserved(self):
+        self.assertEqual(fig("gate", "none", 0)[0], 0); self.assertRaises(core.FigError, core.new, "api", "t", 1, 1)
+
+    def test_example_readonly_and_demo(self):
+        before = {p: core.sha256(p) for p in core.EXAMPLES.rglob("*") if p.is_file() and "answers" not in p.parts}
+        for a in (("confirm", "water_cycle", "final", "--words", "好", "--files", "r2/layout/layout.svg"), ("feedback", "add", "water_cycle", "--text", "x"), ("feedback", "set", "water_cycle", 5, "--status", "done")): code, r = fig(*a); self.assertEqual(code, 2); self.assertIn("fig.py demo", r["error"])
+        self.assertEqual({p: core.sha256(p) for p in before}, before); code, r = fig("demo"); self.assertEqual(code, 0); self.assertEqual(r["url"], f"http://localhost:{PORT}/demo_water_cycle/"); self.assertEqual(core.gate("demo_water_cycle", 9), [])
+        core.feedback_add("demo_water_cycle", "练习"); self.assertEqual(fig("demo")[0], 0); self.assertEqual(core.read_json(core.FIGURES / "demo_water_cycle/feedback.json")[-1]["text"], "练习")
+
+    def test_feedback_append_only(self):
+        d = core.new("G6", "意见", 60, 40); code, r = fig("feedback", "add", "G6", "--text", "海太深", "--comp", "sea", "--mm", "3,4.5"); self.assertEqual((code, r["n"], r["mm"], r["status"]), (0, 1, [3, 4.5], "open"))
+        fig("feedback", "add", "G6", "--text", "云太小"); self.assertNotEqual(fig("feedback", "set", "G6", 1, "--status", "wont")[0], 0); self.assertNotEqual(fig("feedback", "set", "G6", 1, "--status", "done", "--text", "改原话")[0], 0)
+        self.assertEqual(fig("feedback", "set", "G6", 1, "--status", "wont", "--reply", "会压住字")[0], 0); fb = core.read_json(d / "feedback.json"); self.assertEqual([(f["n"], f["text"], f["status"]) for f in fb], [(1, "海太深", "wont"), (2, "云太小", "open")])
+
+
+class Server(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): cls.d = make("S1"); (TMP / "secret.svg").write_text("secret")
+
+    def ask(self, path, body=None, host=None, origin="ok"):
+        c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=20); h = {"Host": host or f"localhost:{PORT}"}
+        if body is not None and origin: h["Origin"] = f"http://localhost:{PORT}" if origin == "ok" else origin
+        c.request("GET" if body is None else "POST", path, body, h); r = c.getresponse(); b = r.read(); c.close(); return r.status, b
+
+    def test_pages(self):
+        for p in ("/", "/S1/"): self.assertEqual(self.ask(p)[0], 200)
+        self.assertEqual(self.ask("/S1")[0], 302); self.assertEqual(self.ask("/nope/")[0], 404); d = json.loads(self.ask("/S1/api/review")[1]); self.assertEqual((d["versions"][0]["label"], d["components"][0]["id"], d["card"]), ("第 1 版", "dot", "# card\n"))
+        self.assertEqual(self.ask("/S1/file/" + d["versions"][0]["file"]), (200, GOOD.encode())); self.assertIn("S1", [f["id"] for f in json.loads(self.ask("/api/list")[1])])
+        self.assertEqual(self.ask("/", host="evil.example")[0], 403)
+
+    def test_only_picked_draft(self):
+        d = core.new("S2", "选构图", 60, 40)
+        for x in "AB": core.write_atomic(d / f"r1/draft/{x}/layout.svg", GOOD.encode())
+        core.write_atomic(d / "content_card.md", b"# card\n"); shown = lambda: [v["label"] for v in json.loads(self.ask("/S2/api/review")[1])["versions"]]
+        self.assertEqual(shown(), ["方案 A", "方案 B"]); core.confirm("S2", "content", "用 A", ["content_card.md", "r1/draft/A/layout.svg"]); self.assertEqual(shown(), ["方案 A"])
+        core.write_atomic(d / "r1/layout/layout.svg", GOOD.encode()); self.assertEqual(shown(), ["第 1 版"]); core.write_atomic(d / "r2/draft/A/layout.svg", GOOD.encode()); self.assertEqual(shown(), ["第 1 版", "第 2 轮方案 A"]); core.write_atomic(d / "r2/draft/B/layout.svg", GOOD.encode()); core.confirm("S2", "content", "用 A", ["content_card.md", "r2/draft/A/layout.svg"]); self.assertEqual(shown(), ["第 1 版", "第 2 轮方案 A"])
+
+    def test_traversal(self):
+        for p in ("../../secret.svg", "..%2f..%2fsecret.svg", "..%5c..%5csecret.svg", "r1/../../../secret.svg", "/" + str(TMP / "secret.svg"), str(TMP / "secret.svg").replace("\\", "/"), "state.json", "content_card.md", "r1", ""):
+            s, b = self.ask("/S1/file/" + p); self.assertEqual(s, 404, p); self.assertNotIn(b"secret", b)
+        self.assertEqual(self.ask("/../secret.svg")[0], 404)
+
+    def test_save(self):
+        a = {"round": 1, "submitted": True, "items": [{"id": "dot", "cand": "A", "verdict": "通过", "note": "好"}]}; J = json.dumps; f = self.d / "answers/r1.json"; post = lambda b, **k: self.ask("/S1/api/save", b, **k)[0]
+        for o in (None, "http://evil.example", "null", f"http://localhost:{PORT + 1}"): self.assertEqual(post(J(a), origin=o), 403)
+        self.assertEqual(self.ask("/S1/api/save", J(a), host="evil.example")[0], 403); self.assertEqual(post("{oops"), 400); self.assertEqual(post(J({**a, "round": 7})), 400); self.assertEqual(post(J({**a, "items": [{"id": "../x"}]})), 400); self.assertFalse(f.exists())
+        c = http.client.HTTPConnection("127.0.0.1", PORT); c.putrequest("POST", "/S1/api/save"); c.putheader("Origin", f"http://127.0.0.1:{PORT}"); c.putheader("Content-Length", "5000000"); c.endheaders(); self.assertEqual(c.getresponse().status, 413); c.close()
+        s0 = json.loads(self.ask("/S1/api/review")[1])["stamp"]; self.assertEqual(post(J(a)), 200); got = core.read_json(f); self.assertEqual((got["submitted"], got["items"][0]["verdict"], got["items"][0]["note"]), (True, "通过", "好"))
+        self.assertEqual(post(J({**a, "submitted": False, "items": []})), 409); self.assertTrue(core.read_json(f)["submitted"])  # 旧标签页盖不掉已提交的
+        r = json.loads(self.ask("/S1/api/review")[1]); self.assertEqual(r["answers"]["rev"], 1); self.assertEqual((r["stamp"], r["answers"]["submitted"]), (s0, True)); core.feedback_add("S1", "新意见"); self.assertNotEqual(json.loads(self.ask("/S1/api/review")[1])["stamp"], s0)
+
+    def test_second_helper(self):
+        r = subprocess.run([sys.executable, str(TOOLS / "fig.py"), "serve"], capture_output=True, text=True, encoding="utf-8", env=os.environ, timeout=20); self.assertEqual(r.returncode, 0); self.assertIn("已经在运行", r.stdout)
+
+
+    def test_broken_state(self):
+        for n, b in (("B1", "{oops"), ("B2", "[]")): d = core.new(n, "坏", 1, 1); (d / "state.json").write_text(b)
+        L = {f["id"]: f for f in json.loads(self.ask("/api/list")[1])}; self.assertTrue(L["B1"]["error"] and L["B2"]["error"]); self.assertEqual((L["S1"]["title"], L["water_cycle"]["example"]), ("测试", True)); self.assertEqual(self.ask("/B2/api/review")[0], 404)
+
+    def test_page_isolated(self):
+        h = job("page"); self.assertIn("<title>恶意图", h); self.assertIn("第 1 轮", h); self.assertRegex(h, r'<g id="cloud"'); css = re.search(r'<svg.*?<style>(.*?)</style>', h, re.S)[1]
+        self.assertNotIn("PWN", re.sub(r"onload.*?>", "", h)); self.assertNotIn("http-equiv", h.split("ui-stage", 2)[-1]); self.assertNotIn("@", css); self.assertIn("text", css)
+        for line in css.strip().splitlines(): self.assertTrue(line.startswith("#ui-stage"), line)
+        c = http.client.HTTPConnection("127.0.0.1", PORT); c.request("GET", "/S1/", headers={"Host": f"localhost:{PORT}"}); p = c.getresponse().getheader("Content-Security-Policy"); c.close(); self.assertIn("connect-src 'self'", p); self.assertNotIn("http", p); self.assertNotIn("'unsafe-inline'", p.split("script-src")[1].split(";")[0])
+
+
+class Library(unittest.TestCase):
+    PNG = b"\x89PNG\r\n\x1a\n"
+
+    def ask(self, path, body=None, origin="ok"):
+        c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=20); h = {"Host": f"localhost:{PORT}"}
+        if body is not None: h["Origin"] = f"http://localhost:{PORT}" if origin == "ok" else origin
+        c.request("GET" if body is None else "POST", path, body, h); r = c.getresponse(); b = r.read(); c.close(); return r.status, b
+
+    def test_refs(self):
+        f = TMP / "a.png"; f.write_bytes(self.PNG + b"one"); add = ("ref", "add", "--title", "甲", "--kind", "style")
+        self.assertEqual(fig(*add, "--by", "user")[0], 2); self.assertEqual(fig(*add, "--by", "search", "--url", "https://e.org/x")[0], 2); self.assertEqual(fig(*add, "--by", "user", "--url", "file:///x")[0], 2)
+        g = TMP / "b.png"; g.write_text("<svg/>"); self.assertEqual(fig(*add, "--by", "user", "--file", str(g))[0], 2)
+        code, r = fig(*add, "--by", "user", "--file", str(f)); self.assertEqual(code, 0); self.assertTrue((TMP / "library" / r["file"]).is_file()); self.assertEqual(fig(*add, "--by", "user", "--file", str(f))[0], 2)
+        self.assertEqual(fig("ref", "rate", r["id"], "part", "--words", "只学颜色")[0], 0); got = next(x for x in fig("ref", "list")[1]["refs"] if x["id"] == r["id"]); self.assertEqual((got["pick"], got["words"]), ("part", "只学颜色"))
+        self.assertEqual(fig("ref", "rate", "R99", "like")[0], 2)
+        s, b = self.ask("/library/api/refs"); self.assertEqual(s, 200); self.assertIn(r["id"], [x["id"] for x in json.loads(b)["refs"]]); self.assertEqual(self.ask("/library/file/" + r["file"]), (200, f.read_bytes()))
+        one = lambda **k: json.dumps({"items": [{"id": r["id"], "pick": "like", "words": "", "was": {"pick": "part", "words": "只学颜色"}, **k}]})
+        self.assertEqual(self.ask("/library/api/save", one(), "http://evil.example")[0], 403); self.assertEqual(self.ask("/library/api/save", one(id="X"))[0], 400); self.assertEqual(self.ask("/library/api/save", one(pick="yes"))[0], 400); self.assertEqual(self.ask("/library/api/save", one())[0], 200)
+        self.assertEqual(self.ask("/library/api/save", one(words="旧页面"))[0], 409); self.assertEqual(self.ask("/library/api/save", one(was=None))[0], 409); self.assertEqual(self.ask("/library/api/save", one(words="新话", was={"pick": "like", "words": ""}))[0], 200)
+        self.assertEqual(core.read_json(TMP / "library/local/picks.json")[r["id"]]["words"], "新话")
+
+    def test_upload(self):
+        up = lambda n, b, **k: self.ask("/library/api/upload?" + n, b, **k)
+        self.assertEqual(up("x.png", self.PNG, origin="http://evil.example")[0], 403); self.assertEqual(up("x.png", b"<html>")[0], 400)
+        s, b = up("..%2F..%2Fevil%5C.png", self.PNG + b"two"); self.assertEqual(s, 200); n = json.loads(b)["name"]; box = TMP / "library/local/inbox"; self.assertEqual([p.name for p in box.iterdir()], [n]); self.assertNotIn("..", n)
+        self.assertEqual(up("big.jpg", b"\xff\xd8\xff" + b"0" * 1_500_000)[0], 200); self.assertIn(f"library/local/inbox/{n}", fig("ref", "list")[1]["inbox"])
+        self.assertEqual(fig("ref", "add", "--title", "乙", "--kind", "layout", "--by", "user", "--file", str(box / n))[0], 0); self.assertNotIn(f"library/local/inbox/{n}", fig("ref", "list")[1]["inbox"])
+        for p in ("local/refs.json", "../secret.svg", "..%2fsecret.svg", "README.md"): self.assertEqual(self.ask("/library/file/" + p)[0], 404)
+
+    def test_words_survive(self):
+        from figlib import refs
+        rate = lambda *a: fig("ref", "rate", "B-x", *a); lib = TMP / "library"; lib.mkdir(exist_ok=True); core.write_json(lib / "index.json", [{"id": f"B-{k}", "title": k, "kind": "style"} for k in "xabcdefghijkl"])
+        rate("like", "--words", "喜欢留白"); self.assertEqual(rate("part")[1]["words"], "喜欢留白"); self.assertEqual(rate("part", "--words", "")[1]["words"], "")
+        with ThreadPoolExecutor(12) as ex: got = list(ex.map(lambda k: self.ask("/library/api/save", json.dumps({"items": [{"id": f"B-{k}", "pick": "like", "words": k, "was": {}}]}))[0], "abcdefghijkl"))
+        self.assertEqual(set(got), {200}); self.assertTrue(set("abcdefghijkl") <= {v["words"] for v in core.read_json(lib / "local/picks.json").values()})
+        self.assertEqual(self.ask("/library/api/save", json.dumps({"items": [{"id": ["B-x"], "pick": None}]}))[0], 400)
+        for name, junk in (("picks.json", b"{oops"), ("picks.json", b'{"B-x": 3}'), ("refs.json", b'[{"title": "x"}]')):
+            p = lib / "local" / name; old = p.read_bytes() if p.exists() else None; p.write_bytes(junk)
+            try:
+                s, b = self.ask("/library/api/refs"); self.assertEqual(s, 404); self.assertIn(name, json.loads(b)["error"]); self.assertEqual(self.ask("/library/api/save", json.dumps({"items": [{"id": "B-x", "pick": "no", "was": {}}]}))[0], 404); self.assertEqual(rate("no")[0], 2); self.assertEqual(p.read_bytes(), junk)
+            finally: p.unlink() if old is None else p.write_bytes(old)
+
+    def test_guard(self):
+        from figlib import refs
+        t = Path(tempfile.mkdtemp(dir=TMP)); out = t / "outside"; out.mkdir(); lib = t / "library"; lib.mkdir(); old = refs.LIB, refs.LOCAL
+        if sys.platform == "win32": subprocess.run(["cmd", "/c", "mklink", "/J", str(lib / "local"), str(out)], capture_output=True, check=True)
+        else: os.symlink(out, lib / "local")
+        try:
+            refs.LIB, refs.LOCAL = lib, lib / "local"
+            self.assertRaises(core.FigError, refs.upload, "x.png", self.PNG); self.assertRaises(core.FigError, refs.lesson_add, "a", "b")
+            (lib / "local").rmdir() if sys.platform == "win32" else (lib / "local").unlink(); refs.lesson_add("a", "b"); self.assertTrue((lib / "local/lessons.json").is_file())
+        finally: refs.LIB, refs.LOCAL = old
+        self.assertEqual(list(out.iterdir()), [])
+
+    def test_lessons(self):
+        code, r = fig("lesson", "add", "--text", "标签放外面", "--source", "F01 意见 1"); self.assertEqual((code, r["status"]), (0, "proposed")); n = r["n"]
+        self.assertEqual(fig("lesson", "list", "--active")[1], []); self.assertEqual(fig("lesson", "keep", n, "--words", " ")[0], 2); self.assertEqual(fig("lesson", "add", "--text", "x", "--source", "y", "--scope", "nope")[0], 2)
+        r = fig("lesson", "keep", n, "--words", "可以", "--text", "标签尽量放外面")[1]; self.assertEqual((r["text"], r["before"], r["words"]), ("标签尽量放外面", ["标签放外面"], "可以")); self.assertEqual([x["n"] for x in fig("lesson", "list", "--active")[1]], [n])
+        fig("lesson", "drop", n, "--words", "不要了"); self.assertEqual(fig("lesson", "list", "--active")[1], [])
+
+    def test_bundled(self):
+        root = HERE.parent / "library"; L = json.loads((root / "index.json").read_text(encoding="utf-8")); self.assertEqual(len({r["id"] for r in L}), len(L))
+        for r in L: self.assertTrue((root / r["file"]).is_file() if r["file"] else r["url"].startswith("https://"), r["id"]); self.assertIn(r["kind"], ("style", "structure", "data", "layout"))
+
+
+class Links(unittest.TestCase):
+    """沙箱里的程序能改 .helper：用联接或怪文件名都不能让助手碰到外面。"""
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp(dir=TMP)); self.ext = self.t / "outside"; (self.ext / "keep").mkdir(parents=True); (self.ext / "keep/f").write_text("x"); self.old = render.HELPER; render.HELPER = self.t / ".helper"; (render.HELPER / "queue").mkdir(parents=True)
+
+    def tearDown(self): render.HELPER = self.old
+
+    def link(self, name):
+        p = render.HELPER / name
+        if sys.platform == "win32": subprocess.run(["cmd", "/c", "mklink", "/J", str(p), str(self.ext)], capture_output=True, check=True)
+        else: os.symlink(self.ext, p)
+
+    def test_old_helper(self):
+        core.write_json(render.HELPER / "heartbeat.json", {"time": time.time(), "port": 1, "v": "old"})
+        with self.assertRaisesRegex(core.FigError, "旧版"): render.render({"svg": GOOD, "dpi": 96, "ppmm": 1, "gap": False}, self.t / "o")
+
+    def test_command_never_opens_a_browser(self):
+        from unittest import mock
+        core.write_json(render.HELPER / "heartbeat.json", {"time": time.time(), "port": 1, "v": render.VERSION})
+        with mock.patch.object(render, "_browser") as b, mock.patch.object(render, "render_direct") as r, mock.patch.object(subprocess, "Popen") as p, self.assertRaisesRegex(core.FigError, "没有画完"): render.render({"svg": GOOD, "dpi": 96, "ppmm": 1, "gap": False}, self.t / "o", .5)
+        self.assertEqual((b.called, r.called, p.called, render.job_files("queue")), (False, False, False, []))  # 不等了就撤掉任务
+
+    def test_unknown_token_counts_as_sandbox(self):
+        if sys.platform != "win32": self.skipTest("Windows")
+        import ctypes
+        from unittest import mock
+        with mock.patch.object(ctypes, "WinDLL", side_effect=OSError): self.assertTrue(render.sandboxed())
+
+    def test_helper_takes_only_what_it_can_draw(self):
+        from unittest import mock
+        for i in range(30): (render.HELPER / f"queue/1_{i:08x}.json").write_text("{}")
+        stop, go, on, peak = threading.Event(), threading.Event(), [], []
+
+        def slow(f): on.append(f.name); peak.append(len(on)); go.wait(10); on.remove(f.name); f.unlink(); return True
+        with mock.patch.object(serve, "run_job", slow), mock.patch("builtins.print"):
+            t = threading.Thread(target=serve.work, args=(stop,)); t.start(); time.sleep(1); left = len(render.job_files("queue")); stop.set(); go.set(); t.join(15)
+        self.assertFalse(t.is_alive()); self.assertEqual((max(peak), left), (render.MAX_OPEN, 30)); self.assertEqual(len(render.job_files("queue")), 30 - render.MAX_OPEN)
+
+    def test_slots_shared_across_temp(self):
+        if sys.platform != "win32": self.skipTest("Windows")
+        code = "import sys; sys.path.insert(0, sys.argv[1]); from figlib import render; s = render.slot(20); s.__enter__(); print('in', flush=True); sys.stdin.read()"
+        def hold(n):
+            t = self.t / f"tmp{n}"; t.mkdir(); return subprocess.Popen([sys.executable, "-c", code, str(TOOLS)], env={**os.environ, "LOCALAPPDATA": str(self.t), "TEMP": str(t), "TMP": str(t)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        ps = [hold(i) for i in range(render.MAX_OPEN)]
+        try:
+            for p in ps: self.assertEqual(p.stdout.readline().strip(), "in")
+            from unittest import mock
+            with mock.patch.dict(os.environ, LOCALAPPDATA=str(self.t)):
+                with self.assertRaisesRegex(core.FigError, "太多"):
+                    with render.slot(.3): pass
+                ps[0].kill(); ps[0].wait()
+                with render.slot(5): pass  # 占着的进程被强杀，名额自动放开
+        finally:
+            for p in ps: p.kill(); p.communicate()
+
+    def test_sweep(self):
+        from unittest import mock
+        old = [self.t / n for n in ("codex-figure-workflow/browser_a", "codex-figure-workflow/job_a", "figbrowser_slots", "codexfig_job_20261201", "other")]; new = self.t / "codex-figure-workflow/browser_z"
+        for p in (*old, new): p.mkdir(parents=True)
+        for p in (*old, new): os.utime(p, (1, 1) if p != new else None)
+        with mock.patch.object(tempfile, "gettempdir", lambda: str(self.t)): render.sweep()
+        self.assertEqual([p.exists() for p in (*old, new)], [False, False, True, True, True, True])
+
+    def test_names(self):
+        for n in ("...json", "keep.json", "1_0000000g.json", "1_00000000.txt", "x1_00000000.json"): f = render.HELPER / "queue" / n; f.write_text("{}"); self.assertRaises(core.FigError, render.run_job, f); self.assertTrue(f.exists())
+        self.assertEqual([f.name for f in render.job_files("queue")], [])
+
+    def test_junctions(self):
+        for n in ("work", "done"): self.link(n)
+        old = self.ext / "1_00000000"; old.mkdir(); (old / "f").write_text("x"); f = render.HELPER / "queue/2_00000000.json"; f.write_text("{}"); self.assertRaises(core.FigError, render.run_job, f); self.assertEqual(render.job_files("done"), []); self.assertRaises(core.FigError, render.inside, render.HELPER / "done/1_00000000"); self.assertRaises(core.FigError, render.inside, render.HELPER / "../outside/keep")
+        self.assertEqual(sorted(p.name for p in self.ext.rglob("*")), ["1_00000000", "f", "f", "keep"]); (render.HELPER / "queue").rename(render.HELPER / "q0"); self.link("queue"); (self.ext / "3_00000000.json").write_text("{}"); self.assertEqual(render.job_files("queue"), []); self.assertTrue((self.ext / "3_00000000.json").exists())
+
+
+if __name__ == "__main__": unittest.main()

@@ -1,0 +1,15 @@
+
+
+# Local figures and helper state
+figures/*
+!figures/.gitkeep
+.helper/
+examples/*/answers/
+__pycache__/
+
+# Local reference library
+library/local/*
+!library/local/.gitkeep
+
+# Record lock
+.lock

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40" width="60mm" height="40mm">
+<rect data-gap="bg" width="60" height="40" fill="#fff"/>
+<g data-gap="frame" id="panel"><rect x="2" y="2" width="56" height="36" fill="#eef" fill-opacity=".3"/>
+<rect data-gap="item" id="a" x="4" y="4" width="8" height="8" fill="red"/><rect data-gap="item" id="b" x="12.5" y="4" width="8" height="8" fill="red"/>
+<rect data-gap="item" id="c" x="21.4" y="4" width="8" height="8" fill="red"/><circle data-gap="item" id="d" cx="6.3" cy="20" r="4" fill="blue"/>
+<rect data-gap="item" id="e" x="54" y="30" width="6" height="4" fill="green"/><rect data-gap="item" id="f" x="30" y="20" width="6" height="6"/><rect data-gap="item" id="g" data-gap-ok="f" x="34" y="20" width="6" height="6"/>
+<path data-gap="link" id="l1" d="M20 30H40" stroke="#333" stroke-width=".4"/><text data-gap="item" id="txt" x="26" y="31" font-size="3" font-family="Gill Sans MT">Label</text><text id="lost" x="42" y="22" font-size="3" font-family="Gill Sans MT">lost</text></g><path data-gap="link" id="l2" d="M34 31.4L44 31.4M32 22L31 24" stroke="#333" stroke-width=".3"/><rect data-gap="item" id="faint" x="22" y="14" width="4" height="4" fill-opacity=".1"/>
+<g data-gap="item" id="clipped"><clipPath id="cc"><rect x="45" y="14" width="5" height="5"/></clipPath><rect clip-path="url(#cc)" x="40" y="10" width="20" height="20"/></g><rect data-gap="item" id="h" x="50.6" y="14" width="3" height="3"/><rect data-gap="frame" id="box" x="8" y="27" width="10" height="9" fill="none" stroke="#333" stroke-width=".2"/><rect data-gap="item" id="inbox" x="10" y="29" width="4" height="4"/><rect data-gap="item" id="nearbox" x="18.6" y="33.5" width="1.5" height="2"/><rect id="forgot" x="45" y="8" width="4" height="4"/></svg>

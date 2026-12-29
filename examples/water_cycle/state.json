@@ -1,0 +1,34 @@
+{
+ "figure": "water_cycle",
+ "title": "水循环示例图",
+ "width_mm": 180,
+ "height_mm": 104,
+ "min_mm": 0.8,
+ "min_pt": 7,
+ "confirmations": [
+  {
+   "kind": "content",
+   "by": "author",
+   "at": "2026-12-29T03:49:32-05:00",
+   "words": "（虚构示例）内容和构图可以，就按这个画。",
+   "files": {
+    "content_card.md": "c7224d0242543feefa254214c10b3bc948cd43a61aeb6675b8cd1ded41369c53",
+    "r1/draft/A/layout.svg": "462ee05075c57d92aebf45d5053fc43cc9b0dc30bf83fb7bcb341f20afe890c4"
+   }
+  },
+  {
+   "kind": "components",
+   "by": "author",
+   "at": "2026-12-29T03:49:32-05:00",
+   "words": "（虚构示例）组件都可以，云用 A。",
+   "files": {
+    "r2/components/cloud/A/component.svg": "58aa37c144a1dca61b92db56fedae5565323862914fad0b369adaab82218a820",
+    "r2/components/mountain/component.svg": "decd0d126d7cb5bc593dfb02ec56f13a6012f558e626f64adb7a96f206d7a6d0",
+    "r2/components/sea/component.svg": "727ad3ebab76ba071e871e0d2af9f24db85fd2385700d762f490bcba655641cd",
+    "r2/components/sun/component.svg": "eb227c9c704f0d237e1b08042f549f5bdee6695c41af97c1f484f0b169ccc731",
+    "r2/components/evaporation/component.svg": "0153826e5624d7636c00a224ff261c8f7b311ee7c705fa793d5019e0b922f3e6",
+    "r2/components/groundwater/component.svg": "edd7db4f4481800b39a2fb07a964d175aeb88a421d0bbca958a2421795c3485e"
+   }
+  }
+ ]
+}

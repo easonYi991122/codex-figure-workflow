@@ -1,0 +1,156 @@
+[
+ {
+  "id": "B-garden-soft",
+  "title": "花圃剖面 · 柔和立体",
+  "kind": "style",
+  "file": "exemplars/garden_soft.svg",
+  "url": "",
+  "cite": "自制，内容虚构",
+  "licence": "",
+  "take": "面有渐变和细亮边，玻璃清亮",
+  "skip": "造型和颜色只是例子"
+ },
+ {
+  "id": "B-hourglass-soft",
+  "title": "沙漏 · 柔和立体",
+  "kind": "style",
+  "file": "exemplars/hourglass_soft.svg",
+  "url": "",
+  "cite": "自制，内容虚构",
+  "licence": "",
+  "take": "面有渐变和细亮边，玻璃清亮",
+  "skip": "造型和颜色只是例子"
+ },
+ {
+  "id": "B-garden-matte",
+  "title": "花圃剖面 · 哑光",
+  "kind": "style",
+  "file": "exemplars/garden_matte.svg",
+  "url": "",
+  "cite": "自制，内容虚构",
+  "licence": "",
+  "take": "没有反光带和亮边，靠明暗和接触影立起来",
+  "skip": "造型和颜色只是例子"
+ },
+ {
+  "id": "B-hourglass-matte",
+  "title": "沙漏 · 哑光",
+  "kind": "style",
+  "file": "exemplars/hourglass_matte.svg",
+  "url": "",
+  "cite": "自制，内容虚构",
+  "licence": "",
+  "take": "没有反光带和亮边，靠明暗和接触影立起来",
+  "skip": "造型和颜色只是例子"
+ },
+ {
+  "id": "B-garden-flat",
+  "title": "花圃剖面 · 平面线稿",
+  "kind": "style",
+  "file": "exemplars/garden_flat.svg",
+  "url": "",
+  "cite": "自制，内容虚构",
+  "licence": "",
+  "take": "平涂加同色系细线，小尺寸最清楚",
+  "skip": "造型和颜色只是例子"
+ },
+ {
+  "id": "B-hourglass-flat",
+  "title": "沙漏 · 平面线稿",
+  "kind": "style",
+  "file": "exemplars/hourglass_flat.svg",
+  "url": "",
+  "cite": "自制，内容虚构",
+  "licence": "",
+  "take": "平涂加同色系细线，小尺寸最清楚",
+  "skip": "造型和颜色只是例子"
+ },
+ {
+  "id": "B-growth",
+  "title": "树龄和树高",
+  "kind": "data",
+  "file": "exemplars/growth_soft.svg",
+  "url": "",
+  "cite": "自制，模拟数据",
+  "licence": "",
+  "take": "线由测量点拟合得到；离散程度随数值变大",
+  "skip": "数值没有来源，不可引用"
+ },
+ {
+  "id": "B-tide",
+  "title": "潮位预报和实测",
+  "kind": "data",
+  "file": "exemplars/tide_soft.svg",
+  "url": "",
+  "cite": "自制，模拟数据",
+  "licence": "",
+  "take": "预报是光滑线，实测是一个个点；两者的差看得出来",
+  "skip": "数值没有来源，不可引用"
+ },
+ {
+  "id": "B-ppg",
+  "title": "综述总览图（PPG 可穿戴）",
+  "kind": "layout",
+  "file": "exemplars/ppg_review_fig3.png",
+  "url": "",
+  "cite": "仓库作者的综述图，用这套流程之前的版本画成",
+  "licence": "版权归作者，只供参考",
+  "take": "三栏分工、统一的卡通画法、一条底栏收住结论",
+  "skip": "内容和造型不要搬用"
+ },
+ {
+  "id": "L1",
+  "title": "CaDDN 总图",
+  "kind": "layout",
+  "file": null,
+  "url": "https://arxiv.org/abs/2103.01100",
+  "cite": "Reading 等，2021，图 2",
+  "licence": "CC BY 4.0",
+  "take": "一行画数据变成了什么，一行是步骤，下面放大内部；立体方块朝向全图一致",
+  "skip": ""
+ },
+ {
+  "id": "L2",
+  "title": "VGGT 总图",
+  "kind": "layout",
+  "file": null,
+  "url": "https://arxiv.org/abs/2503.11651",
+  "cite": "Wang 等，2025，图 2",
+  "licence": "arXiv 默认许可，只学画法",
+  "take": "白底、几乎没有外框，小色块表示数据，颜色跟着来源走",
+  "skip": ""
+ },
+ {
+  "id": "L3",
+  "title": "SAM 2 总图",
+  "kind": "layout",
+  "file": null,
+  "url": "https://arxiv.org/abs/2408.00714",
+  "cite": "Ravi 等，2024，图 3",
+  "licence": "arXiv 默认许可，只学画法",
+  "take": "越旧的画面越靠后、越淡，一眼看得出先后",
+  "skip": ""
+ },
+ {
+  "id": "L4",
+  "title": "DiffusionDrive 对比图",
+  "kind": "layout",
+  "file": null,
+  "url": "https://arxiv.org/abs/2411.15139",
+  "cite": "Liao 等，2024，图 1",
+  "licence": "CC BY-NC-SA 4.0，只学画法",
+  "take": "几行共用一套画法，每行只变一处",
+  "skip": ""
+ },
+ {
+  "id": "L5",
+  "title": "DiffDock 总图",
+  "kind": "layout",
+  "file": null,
+  "url": "https://arxiv.org/abs/2210.01776",
+  "cite": "Corso 等，2022，图 1",
+  "licence": "arXiv 默认许可，只学画法",
+  "take": "许多候选逐步收拢，留白多，主线清楚",
+  "skip": ""
+ }
+]

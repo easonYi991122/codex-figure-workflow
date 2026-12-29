@@ -1,0 +1,111 @@
+{
+ "svg": "examples/water_cycle/r2/layout/layout.svg",
+ "svg_sha256": "ed378f51c10e612894c89c6eff8b3daec4c145685da66c88089192947144f945",
+ "no_gap": false,
+ "ok": true,
+ "canvas_mm": [
+  180,
+  104
+ ],
+ "min_pt": 7,
+ "fonts_used": [
+  "Arial"
+ ],
+ "min_font_pt": 10.205,
+ "fonts": [],
+ "missing_glyphs": [],
+ "below_min_pt": [],
+ "text_overlaps": [],
+ "out_of_canvas": [],
+ "duplicate_ids": [],
+ "render_problems": [],
+ "unsupported": [],
+ "check_by_eye": [],
+ "text_gaps_below": [],
+ "texts": [
+  {
+   "id": "text#0",
+   "line": 0,
+   "text": "Groundwater",
+   "x": 66.0,
+   "y": 79.64,
+   "w": 20.882,
+   "h": 4.022,
+   "pt": 10.205,
+   "font": "Arial",
+   "font_ok": true,
+   "fill": "rgb(20, 63, 84)",
+   "approx": false
+  },
+  {
+   "id": "text#1",
+   "line": 0,
+   "text": "Sea",
+   "x": 132.797,
+   "y": 81.74,
+   "w": 6.406,
+   "h": 4.022,
+   "pt": 10.205,
+   "font": "Arial",
+   "font_ok": true,
+   "fill": "rgb(15, 59, 80)",
+   "approx": false
+  },
+  {
+   "id": "text#2",
+   "line": 0,
+   "text": "Runoff",
+   "x": 91.729,
+   "y": 58.24,
+   "w": 10.684,
+   "h": 4.022,
+   "pt": 10.205,
+   "font": "Arial",
+   "font_ok": true,
+   "fill": "rgb(31, 45, 51)",
+   "approx": false
+  },
+  {
+   "id": "text#3",
+   "line": 0,
+   "text": "Precipitation",
+   "x": 15.189,
+   "y": 39.74,
+   "w": 19.811,
+   "h": 4.022,
+   "pt": 10.205,
+   "font": "Arial",
+   "font_ok": true,
+   "fill": "rgb(31, 45, 51)",
+   "approx": false
+  },
+  {
+   "id": "text#4",
+   "line": 0,
+   "text": "Condensation",
+   "x": 86.24,
+   "y": 13.24,
+   "w": 22.218,
+   "h": 4.022,
+   "pt": 10.205,
+   "font": "Arial",
+   "font_ok": true,
+   "fill": "rgb(31, 45, 51)",
+   "approx": false
+  },
+  {
+   "id": "text#5",
+   "line": 0,
+   "text": "Evaporation",
+   "x": 153.0,
+   "y": 42.74,
+   "w": 19.213,
+   "h": 4.022,
+   "pt": 10.205,
+   "font": "Arial",
+   "font_ok": true,
+   "fill": "rgb(31, 45, 51)",
+   "approx": false
+  }
+ ]
+}

@@ -1,0 +1,64 @@
+{
+ "svg": "examples/water_cycle/r2/layout/layout.svg",
+ "svg_sha256": "ed378f51c10e612894c89c6eff8b3daec4c145685da66c88089192947144f945",
+ "ok": true,
+ "min_mm": 0.8,
+ "checked": {
+  "items": 9,
+  "frames": 0,
+  "links": 1,
+  "comparisons": 47
+ },
+ "to_fix": [],
+ "allowed": [
+  {
+   "type": "gap",
+   "a": "groundwater",
+   "b": "sea",
+   "gap_mm": 0.0,
+   "at_mm": [
+    112.0,
+    79.0
+   ],
+   "allowed": true
+  },
+  {
+   "type": "overlap",
+   "a": "mountain",
+   "b": "river",
+   "gap_mm": 0.0,
+   "at_mm": [
+    62.8,
+    57.0
+   ],
+   "allowed": true
+  },
+  {
+   "type": "overlap",
+   "a": "mountain",
+   "b": "rain",
+   "gap_mm": 0.0,
+   "at_mm": [
+    50.9,
+    36.9
+   ],
+   "allowed": true
+  },
+  {
+   "type": "overlap",
+   "a": "sea",
+   "b": "river",
+   "gap_mm": 0.0,
+   "at_mm": [
+    117.9,
+    63.0
+   ],
+   "allowed": true
+  }
+ ],
+ "unmarked": [],
+ "empty": [],
+ "links_touch": {
+  "evaporation_arrows": {}
+ }
+}
