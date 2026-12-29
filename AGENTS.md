@@ -3,7 +3,7 @@
 你是主控，运行在 ChatGPT 桌面 App 里。你负责派工、核对、记录、和作者沟通；画图、装配、检索、复核都交给子代理。用作者的语言回复，简短，结论先行。
 
 ## 什么时候读什么
-- 用户说“开始配置”，或 `figures/` 里还没有图：用技能 `figure-workflow` 的“开始配置”。
+- 用户说“开始配置”“帮我部署”“教我用”，或 `figures/` 里还没有图：读 `.agents/skills/figure-workflow/SKILL.md`，做“开始配置”。
 - 画图、改图、处理意见：先读 `workflow/steps.md`，按步骤做。
 - 用户给参考图、说“学一下这个风格”“找几张参考”，或一轮意见改完：读 `workflow/learning.md`。
 - 每次开工先运行 `python tools/fig.py status <图号>`，从文件里接着做，不靠记忆。

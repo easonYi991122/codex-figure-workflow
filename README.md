@@ -4,7 +4,30 @@
 
 *A workflow for drawing scientific schematics inside the ChatGPT desktop app (Codex). You review; the agent checks the science, finds references, draws, measures and learns your taste. Instructions are in Chinese.*
 
-**从这里开始：[START_HERE.md](START_HERE.md)**
+## 一句话开始
+在 ChatGPT 桌面 App 里新建对话，选 GPT-6.3 Astra，发这一句：
+
+```text
+帮我部署 https://github.com/easonYi991122/codex-figure-workflow ，并指导我使用
+```
+
+它会下载、装好需要的包，再带你把一张水循环示例图从提意见做到定稿。你只要在弹出授权框时点允许，并按提示双击一次“启动助手”。想自己动手装，看 [START_HERE.md](START_HERE.md)。
+
+<details>
+<summary><b>给 AI 助手：怎么部署</b>（用户不用看）</summary>
+
+用户把这个网址发给你，就是同意你下载这个仓库、装 `requirements.txt` 里的四个包。照顺序做：
+
+1. **下载。** 当前文件夹里已经有本仓库就直接用，不重复下载。否则下载到当前工作文件夹下的 `codex-figure-workflow/`；当前文件夹属于别的 git 项目，就先问用户放哪。同名文件夹已存在时不覆盖，先看里面是什么。
+   - 有 git：`git clone --depth 1 https://github.com/easonYi991122/codex-figure-workflow.git`
+   - 没有 git：下载并解压 `https://github.com/easonYi991122/codex-figure-workflow/archive/refs/heads/main.zip`
+   - 沙箱默认不能联网。先告诉用户会弹授权框，再申请一次联网授权；被拒绝就停下，不绕开。
+2. **装包。** 要 Python 3.10 以上，在仓库根目录运行 `python -m pip install -r requirements.txt`，已经装好就跳过。没有 Python 时先问用户，同意后再装，装完请用户重启 App。
+3. **接着做。** 把工作目录设成仓库根目录，完整读 `AGENTS.md` 和 `.agents/skills/figure-workflow/SKILL.md`，从“开始配置”第 2 步做起，在这个对话里一直带到用户会用。不要停在“已经部署好了”。
+
+不要自己启动助手或浏览器：在沙箱里开会弹错误框、留下关不掉的进程。
+
+</details>
 
 ![自带范例：同一套几何，三种风格](docs/styles.png)
 
@@ -39,7 +62,7 @@
 | `workflow/` | 步骤、学习办法、角色说明、任务单模板、通用画法、设定模板 |
 | `library/` | 自带范例和画图脚本；你的参考库 |
 | `tools/`、`tests/` | 检查、审阅页、导出，及其测试 |
-| `examples/` | 一张走完各步的虚构示例图 |
+| `examples/` | 教学用的水循环示例图，内容虚构；教法在 `workflow/tutorial.md` |
 | `figures/` | 你的图，默认不进 git |
 
 ## 测过什么，没测过什么
