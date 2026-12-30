@@ -513,17 +513,17 @@ def deliver(fig, what, drops=(), same_ok=None):
 
 
 REPLY = "回复.md"
-LAST = "全部收尾以后，最后一条命令运行 python tools/fig.py reply {fig}，照它的输出给作者看图、写最后一条回复。"
+LAST = "全部收尾以后，最后一条命令运行 python tools/fig.py reply {fig}，照它的输出写最后一条回复。"
 
 
 def reply(fig):
-    """收尾要给作者看的图和回复里要带的话，取自最近一次交付。图要用看图工具打开：App 的回复里显示不了本机的图（openai/codex#69456）。"""
+    """最后一条回复要带的话和大图链接，取自最近一次交付。只给链接：App 的会话里显示不了本机的图（openai/codex#69456）。"""
     from .render import heartbeat
     d = core.figdir(fig); r = current_round(d); p = d / f"r{r}/deliver" / REPLY
     if why := undelivered(d): raise FigError(why, 1)
     text = p.read_text(encoding="utf-8") if p.is_file() else ""
     pics = [p.parent / x for x in re.findall(r"^\[打开[^\]]*\]\(\S+/deliver/([^/)\s]+\.png)\)$", text, re.M)]
-    if not pics: raise FigError(f"第 {r} 轮的交付没有留下回复内容（旧版交付的）。运行 python tools/fig.py deliver {fig} --what \"补交第 {r} 轮\" --same \"没有改图，补看整图\"", 1)
+    if not pics: raise FigError(f"第 {r} 轮的交付没有留下回复内容（旧版交付的）。运行 python tools/fig.py deliver {fig} --what \"补交第 {r} 轮\" --same \"没有改图，补上链接\"", 1)
     if gone := [x.name for x in pics if not x.is_file()]: raise FigError("要给作者看的图不在了，重新交付：" + "、".join(gone), 1)
     if hb := heartbeat(): text = re.sub(r"http://localhost:\d+/", f"http://localhost:{hb['port']}/", text)  # 助手可能换过端口
-    return text, [x.resolve().as_posix() for x in pics]
+    return text

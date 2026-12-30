@@ -445,7 +445,7 @@ class Deliver(unittest.TestCase):
     def test_last_reply(self):
         """收尾要给作者看的图：交付时存好，收尾时再给一次；没交付、图没了都不给。"""
         d, put = self.make("H9"); bad = lambda word: (lambda x: (self.assertEqual(x[0], 1), self.assertIn(word, x[1]["error"])))(fig("reply", "H9")); bad("旧版交付的"); (d / "r1/deliver.json").unlink(); bad("交付")
-        code, r = fig("deliver", "H9", "--what", "第一版"); self.assertEqual(code, 0, r); code, t = fig("reply", "H9"); self.assertEqual((code, t["reply"]), (0, r["reply"])); self.assertRegex(t["reply"], r"^\*\*第 1 轮：第一版\*\*\n\[打开整图\]\(http://localhost:\d+/H9/file/r1/deliver/figure_r1_\d{6}\.png\)"); self.assertEqual(t["pictures"], r["pictures"]); self.assertNotIn("![", t["reply"])
+        code, r = fig("deliver", "H9", "--what", "第一版"); self.assertEqual(code, 0, r); code, t = fig("reply", "H9"); self.assertEqual((code, t["reply"]), (0, r["reply"])); self.assertRegex(t["reply"], r"^\*\*第 1 轮：第一版\*\*\n\[打开整图\]\(http://localhost:\d+/H9/file/r1/deliver/figure_r1_\d{6}\.png\)"); self.assertNotIn("![", t["reply"])
         out = lambda *a: subprocess.run([sys.executable, str(TOOLS / "fig.py"), *a], capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
         core.feedback_add("H9", "大一点"); self.assertIn("fig.py reply H9", out("feedback", "set", "H9", "1", "--status", "wont", "--reply", "先不改"))
         p = Path(r["pictures"][0]); b = p.read_bytes(); p.unlink(); bad("要给作者看的图不在了"); p.write_bytes(b); deliver.new_round("H9"); put("r2/components/a/component.svg", self.comp("a", 9)); bad("第 2 轮")
