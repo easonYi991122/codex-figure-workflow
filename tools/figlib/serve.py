@@ -53,6 +53,16 @@ def components(d):
     return out
 
 
+def told(d, r, answers):
+    """作者在会话里选定、比审阅页上记的还新的画法：{组件: 画法}。组件页照着标出来。"""
+    a = answers if isinstance(answers, dict) else {}; at = core.when(a["at"]) if a.get("at") else None; mine = {x.get("id") for x in a.get("items", []) if isinstance(x, dict) and x.get("cand")}; said = deliver.choices(d); out = {}
+    for c, (fs, wait) in deliver.wanted(d, r).items():
+        if wait or len(deliver.comps(d, r)[c]) < 2: continue
+        t = next(t for t, i, k, *_ in said if (i, k) == (c, fs[0].parent.name))
+        if c not in mine or at is None or t > at: out[c] = fs[0].parent.name
+    return out
+
+
 def review(d, example):
     st, cr = load_state(d), comp_seen(d)[0]; stat = []; shown = max(seen(d), default=0); fb = read_json(d / "feedback.json", [])
 
@@ -67,6 +77,7 @@ def review(d, example):
             "components": [{**c, "cands": [{**a, "file": ref(a["file"])} for a in c["cands"]]} for c in components(d)], "card": card}
     data["stamp"] = hashlib.sha256(json.dumps([{**data, "behind": ""}, stat], ensure_ascii=False).encode()).hexdigest()[:16]  # 不含作者自己的答案
     data["answers"] = read_json(d / "answers" / f"r{cr}.json") if cr else None
+    data["told"] = told(d, cr, data["answers"]) if cr else {}
     return data
 
 
