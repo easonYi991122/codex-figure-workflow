@@ -8,13 +8,13 @@ from . import core
 from .core import FigError, read_json, rounds, safe_out, sha256, show
 from .deliver import SVG, load, looks, tag, wanted
 
-INK = {"stroke", "color", "id", "stop-color", "data-gap", "style"}  # 只换颜色不影响谁挡住谁
+INK = {"color", "id", "stop-color", "data-gap", "style"}  # 只换颜色不影响谁挡住谁
 
 
 def outline(f):
-    """画了哪些形状、谁先谁后。只换颜色时不变，动了形状、顺序、透明度或有没有填色就变。"""
+    """画了哪些形状、谁先谁后。只换颜色时不变，动了形状、顺序、透明度或有没有填色、描边就变。"""
     if f.suffix != ".svg": return sha256(f)
-    f = load(f)[1]; row = lambda e: (tag(e), "".join(e.text or "").strip() if tag(e) in ("text", "tspan") else "", sorted((k, "none" if v == "none" else "有") if k == "fill" else (k, v) for k, v in looks(e).items() if k not in INK))
+    f = load(f)[1]; row = lambda e: (tag(e), "".join(e.text or "").strip() if tag(e) in ("text", "tspan") else "", sorted((k, "none" if v == "none" else "有") if k in ("fill", "stroke") else (k, v) for k, v in looks(e).items() if k not in INK))
     return hashlib.sha256(repr([row(e) for e in f.iter()]).encode()).hexdigest()
 
 
@@ -40,12 +40,13 @@ def wrong(x):
     return "" if good else f"结论是 {x.get('verdict')}"
 
 
-def unchecked(d, r):
-    """这一轮还没查过前后关系，或者查出来不对的组件：[说明]。"""
+def unchecked(d, r, skip=()):
+    """这一轮还没查过前后关系，或者查出来不对的组件：[说明]。skip 是不用查的 (组件, 哈希)。"""
     seen, out, files = verdicts(d), [], None
     for c, (fs, _) in wanted(d, r).items():
         for f in fs:
             name = c if len(fs) < 2 else f"{c}/{f.parent.name}"; sha = sha256(f); mine = [x for _, x in seen if x.get("id") == c]; x = next((x for x in mine if x.get("sha256") == sha), None)
+            if not x and (c, sha) in skip: continue
             if not x and mine:  # 只换了颜色：找到当时查的那个文件，形状和顺序都一样就算数
                 files = files or {sha256(g): g for q in rounds(d) for g in (d / f"r{q}/components").rglob("*") if core.is_main(g.relative_to(d).as_posix())}
                 x = next((x for x in mine if (g := files.get(x.get("sha256"))) and outline(g) == outline(f)), None)
@@ -56,7 +57,7 @@ def unchecked(d, r):
 def zoom(svg, out, at=(), px=760):
     """把 svg 的几处各放大成一格。不写 at 就出整张带坐标格的图，用来定位置。单位照 viewBox。"""
     safe_out(out, svg, kinds=(".png",)); from .check import label_font, render_png
-    (x0, y0, w0, h0), _ = load(Path(svg)); whole = not at; boxes = [tuple(b) for b in at] or [(x0, y0, w0, h0)]
+    (x0, y0, w0, h0), _ = load(Path(svg), False); whole = not at; boxes = [tuple(b) for b in at] or [(x0, y0, w0, h0)]
     if len(boxes) > 24: raise FigError("一次最多放大 24 处")
     for x, y, w, h in boxes:
         if not (all(map(math.isfinite, (x, y, w, h))) and w > 0 and h > 0 and x < x0 + w0 and y < y0 + h0 and x + w > x0 and y + h > y0): raise FigError(f"{x:g},{y:g},{w:g},{h:g} 不在图里。图的范围是 {x0:g},{y0:g},{w0:g},{h0:g}（左、上、宽、高）")

@@ -458,13 +458,38 @@ class Deliver(unittest.TestCase):
         say(one("a", verdict="ok"), at="/x"); say(one("b", pairs=[], none="坐标图"), at="/y"); self.assertEqual(bad(), ""); self.assertNotIn("layers-check", "".join(core.gate("H7", 5) + core.gate("H7", 6)))
         for x, word in ((one("a", pairs=[]), "一处都没列"), (one("a", pairs=[{**pair, "ok": False}]), "前后画错：吸管过瓶口"), (one("a", verdict="fix"), "结论是 fix"), (one("a", pairs=[{"where": "口"}]), "有的地方没写全"), (one("a", pairs="无"), "没写 pairs"), (one("a", sha256="0"), "没查过")):
             shutil.rmtree(d / "r1/check/layers"); say(x, one("b")); self.assertIn("a " + word, bad())
-        core.write_json(d / "r1/check/layers/verdict.json", []); self.assertRaisesRegex(core.FigError, "要写成", bad); say(one("a"), one("b")); old = f("a").read_text(encoding="utf-8"); deliver.new_round("H7"); self.assertEqual(bad(), "")
+        core.write_json(d / "r1/check/layers/verdict.json", []); self.assertRaisesRegex(core.FigError, "要写成", bad); self.assertIn("检查记录读不出来", "".join(core.gate("H7", 5))); (d / "r1/check/layers/verdict.json").write_text("{", encoding="utf-8"); self.assertIn("检查记录读不出来", "".join(core.gate("H7", 5))); say(one("a"), one("b")); old = f("a").read_text(encoding="utf-8"); deliver.new_round("H7"); self.assertEqual(bad(), "")
         self.assertIn('fill="url(#g)"', old)
         for new in (old.replace("#28c", "#c03"), old.replace('fill="url(#g)"', 'fill="#c03"')): put("r2/components/a/component.svg", new); self.assertEqual(bad(), "")  # 换颜色不用重查
-        for new in (old.replace('fill="url(#g)"', 'fill="none"'), old.replace("</svg>", '<rect width="2" height="2"/></svg>')): put("r2/components/a/component.svg", new); self.assertEqual(bad(), "a 没查过现在这一版")
+        for new in (old.replace('fill="url(#g)"', 'fill="none"'), old.replace('fill="url(#g)"', 'fill="url(#g)" stroke="#c03"', 1), old.replace("</svg>", '<rect width="2" height="2"/></svg>')): put("r2/components/a/component.svg", new); self.assertEqual(bad(), "a 没查过现在这一版")
+
+    def test_confirmed_needs_no_second_look(self):
+        """作者确认过、之后没动过的组件，不用再查前后关系；改了的那件要查。"""
+        d, put = self.make("I1"); f = d / "r1/components/b/component.svg"
+        core.write_json(d / "state.json", {**core.load_state(d), "confirmations": [{"kind": "components", "by": "author", "at": core.now(), "files": {f"r1/components/{c}/component.svg": core.sha256(d / f"r1/components/{c}/component.svg") for c in "ab"}}]})
+        deliver.new_round("I1"); put("r2/components/a/component.svg", self.comp("a", 7)); r = "".join(core.gate("I1", 5)); self.assertIn("a 没查过", r); self.assertNotIn("b 没查过", r)
+
+    def test_unsnapped_delivery_still_hides_next_round(self):
+        """旧版交付的没有快照：下一轮没交付的改动也不能露出来。"""
+        d, put = self.make("I2"); x = core.read_json(d / "r1/deliver.json"); del x["snapshot"]; core.write_json(d / "r1/deliver.json", x); deliver.new_round("I2"); put("r2/components/a/component.svg", self.comp("a", 7))
+        self.assertEqual(list(serve.seen(d)), [1]); self.assertEqual(serve.comp_seen(d)[0], 1); self.assertIn("第 2 轮还在改", deliver.behind(d))
+        deliver.record(d, "a 放大"); self.assertEqual(list(serve.seen(d)), [1, 2])
+
+    def test_picking_a_draft_is_not_a_change(self):
+        """交付两版构图后选定一版，图没动就不算改过；没选的那版动了、少了才算。"""
+        d, put = self.make("I3"); put("r1/draft/B/layout.svg", self.svg(d, 1)); deliver.record(d, "两版"); self.assertEqual(deliver.undelivered(d), "")
+        a = "r1/draft/A/layout.svg"; core.write_json(d / "state.json", {**core.load_state(d), "confirmations": [{"kind": "content", "by": "author", "at": core.now(), "files": {a: core.sha256(d / a)}}]})
+        self.assertEqual(len(deliver.figures(d, 1)), 1); self.assertEqual(deliver.undelivered(d), ""); put("r1/draft/B/layout.svg", self.svg(d, 1) + "\n"); self.assertIn("又改了", deliver.undelivered(d)); shutil.rmtree(d / "r1/draft/B"); self.assertIn("又改了", deliver.undelivered(d))
+
+    def test_picture_names_never_clash(self):
+        """画法名去掉中文后一样，也要各有各的图。"""
+        d, put = self.make("I4"); shutil.rmtree(d / "r1/components/a")
+        for i, k in enumerate(("风格1", "画法1")): put(f"r1/components/a/{k}/component.svg", self.comp("a", 5 + i))
+        deliver.place("I4", ["a=风格1"]); code, r = fig("deliver", "I4", "--what", "两种画法"); self.assertEqual(code, 0, r); L = re.findall(r"deliver/(figure_[^)]+\.png)", r["reply"]); self.assertEqual((len(L), len(set(L))), (2, 2)); self.assertTrue(all((d / "r1/deliver" / x).is_file() for x in L))
 
     def test_zoom(self):
         d, put = self.make("H8"); svg, out = d / "r1/components/a/component.svg", d / "r1/check/layers/z.png"; code, r = fig("zoom", str(svg), str(out), "--at=0,0,4,2", "--at=1,1,3,3"); self.assertEqual((code, r["size"]), (0, [1610, 860])); code, r = fig("zoom", str(svg), str(out)); self.assertEqual(code, 0); self.assertEqual(max(r["size"][0] - 80, r["size"][1] - 50), 1500)
+        page = d / "x.svg"; page.write_text(self.svg(d, 1).replace("</svg>", "<style>.k{fill:#c03}</style></svg>"), encoding="utf-8"); self.assertEqual(fig("zoom", str(page), str(out), "--at=0,0,20,20")[0], 0)  # 只看不装，有 <style> 也行
         self.assertEqual([fig("zoom", str(svg), str(out), x)[0] for x in ("--at=900,0,4,2", "--at=0,0,0,2", "--at=1,2")], [2, 2, 2]); self.assertEqual(fig("zoom", str(svg), str(svg))[0], 2)
 
     def test_first_delivery_names_only_what_changed(self):

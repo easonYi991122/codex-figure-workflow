@@ -41,8 +41,8 @@ def above(root, g):
     return out[::-1]
 
 
-def load(comp):
-    """组件文件的 (画幅, 内容)。位图也包成同样的形式。"""
+def load(comp, fits=True):
+    """组件文件的 (画幅, 内容)。位图也包成同样的形式。fits=False：只看不装，不管 <style>。"""
     if comp.suffix != ".svg":
         b = comp.read_bytes()
         if b[:8] != b"\x89PNG\r\n\x1a\n" or len(b) < 24: raise FigError(f"{show(comp)} 不是 PNG")
@@ -50,7 +50,7 @@ def load(comp):
     e = parse(comp)
     try: x, y, w, h = map(float, (e.get("viewBox") or "").replace(",", " ").split()); assert w > 0 and h > 0
     except (ValueError, AssertionError): raise FigError(f"{show(comp)} 没有正确的 viewBox")
-    if any(tag(q) == "style" for q in e.iter()):  # 只有 *{…}（matplotlib 导出的就是这样）可以写到最外层，别的装进整图会影响其他件
+    if fits and any(tag(q) == "style" for q in e.iter()):  # 只有 *{…}（matplotlib 导出的就是这样）可以写到最外层，别的装进整图会影响其他件
         css = rules(e); d = {k: v for _, one in css for k, v in one.items()}
         if not css or any(sel != ["*"] for sel, _ in css) or any(q.get(k) for q in e.iter() for k in d): raise FigError(f"{show(comp)} 里有 <style>，放进整图会影响别的件。把颜色和线条改写成属性")
         for q in list(e.iter()):
@@ -247,11 +247,11 @@ def snapshot(d, r):
 
 
 def published(d):
-    """作者现在看到的是哪一次交付：(轮次, 快照目录)。还没交付过，或是以前没存快照的，返回 None，直接看当前文件。"""
+    """作者现在看到的是哪一次交付：(轮次, 快照目录)。以前没存快照的，就是那一轮的目录。还没交付过返回 None。"""
     for r in reversed(rounds(d)):
         x = read_json(d / f"r{r}/deliver.json")
         if not isinstance(x, dict) or not x.get("files"): continue
-        return (r, p) if (p := kept_shot(d, r)) else None
+        return r, kept_shot(d, r) or d / f"r{r}"
 
 
 def kept_shot(d, r):
@@ -288,11 +288,17 @@ def record(d, what="", changed=(), **more):
     return data
 
 
+def same_as(d, r, files):
+    """现在的图就是交付的那一份。交付了几版构图、作者选定一版后，没选的只要还在、没动过，也算没改。"""
+    now_ = files_now(d, r); left = {f: h for f, h in files.items() if f not in now_}
+    return now_.items() <= files.items() and all(f.startswith("draft/") and (p := d / f"r{r}" / f).is_file() and sha256(p) == h for f, h in left.items())
+
+
 def undelivered(d, since=None, comp=None):
     """当前这一轮（since 之后）交付过没有；空串 = 交付过，而且之后没再改。"""
     r = current_round(d); rec = read_json(d / f"r{r}/deliver.json"); do = f"先运行 python tools/fig.py deliver {d.name} --what \"改了什么\"，再运行 python tools/fig.py reply"
     if not isinstance(rec, dict) or not rec.get("files"): return f"第 {r} 轮还没交付。{do}"
-    if rec["files"] != files_now(d) or rec.get("notes") not in (None, notes_now(d)): return f"第 {r} 轮交付之后图又改了。{do}"
+    if not same_as(d, r, rec["files"]) or rec.get("notes") not in (None, notes_now(d)): return f"第 {r} 轮交付之后图又改了。{do}"
     if since and core.when(rec["at"]) < core.when(since): return f"第 {r} 轮是在这条意见之前交付的。{do}"
     if comp and wanted(d, r).get(comp, ((), False))[1]: return f"{comp} 有几种画法还在等作者选。选好并放进整图，再交付"
     return ""
@@ -301,7 +307,7 @@ def undelivered(d, since=None, comp=None):
 def behind(d):
     """审阅页顶上给作者的提醒。看的是快照时，正在改的不会露出来，只说一声。"""
     if not (why := off(d)): return ""
-    try: r, seen = current_round(d), published(d); late = seen and undelivered(d)
+    try: r, seen = current_round(d), published(d); late = seen and (r != seen[0] or kept_shot(d, r)) and undelivered(d)
     except Exception: return why
     return f"{f'第 {r} 轮' if r != seen[0] else '这一轮'}还在改，画好后整图和组件会一起换上。现在两边都是{f'第 {seen[0]} 轮' if r != seen[0] else '上次交付'}的样子。ChatGPT 说改好了这里却没换，就回对话里让它交付。" if late else why
 
@@ -488,7 +494,10 @@ def deliver(fig, what, drops=(), same_ok=None):
     if rec and not new and not moved and not same_ok and rec[-1].get("notes") in (None, notes_now(d)): return no("整图和组件都和上次交付的一模一样" + (f"，可是还有第 {'、'.join(open_)} 条意见没处理" if open_ else "") + "。改动要落进这一轮；确实不用改图的，加 --same 写明原因")
     out = d / f"r{r}/deliver"; out.mkdir(exist_ok=True); figs = figures(d, r); pics = {}; wait = {c: [f.parent.name for f in fs] for c, (fs, w) in wanted(d, r).items() if w}
     tag = f"r{r}_{time.strftime('%H%M%S')}"  # 网址里的中文名会变成乱码，同名的图重画后 App 可能还显示旧的：用英文名，每次交付都换
-    def pic(label, *part): p = out / ("_".join([*part[:1], tag, *(re.sub(r"[^A-Za-z0-9-]", "", x) or str(len(pics) + 1) for x in part[1:])]) + ".png"); pics[label] = p; return p
+    def pic(label, *part):
+        name = "_".join([*part[:1], tag, *(re.sub(r"[^A-Za-z0-9-]", "", x) or str(len(pics) + 1) for x in part[1:])])
+        if any(p.stem.lower() == name.lower() for p in pics.values()): name += f"_{len(pics) + 1}"  # “风格1”“画法1”去掉中文后重名
+        p = pics[label] = out / f"{name}.png"; return p
     kinds = list(dict.fromkeys(k for ks in wait.values() for k in ks)) if len(figs) == 1 else []
     now_in = holds(figs[0]) if kinds else {}; kinds.sort(key=lambda k: k not in now_in.values()); more, kinds = kinds[6:], sorted(kinds[:6]); show_k = {k: {c: k for c, ks in wait.items() if k in ks} for k in kinds}  # 最多出六张，正装着的一定有
     if show_k:  # 还在选画法：每一种都装进整图出一张，不能只让作者看其中一种

@@ -311,6 +311,11 @@ def refused(d, c, h, at):
     return False
 
 
+def agreed(d):
+    """作者确认过的组件文件：{(组件, 哈希)}。确认之后没动过的，不用再查前后关系。"""
+    return {(f.split("/")[2], h) for c in load_state(d).get("confirmations", []) if c["kind"] == "components" and (c.get("by") == "author" or os.environ.get("FIG_TEST") == "1") for f, h in c["files"].items() if is_main(f)}
+
+
 def confirm_missing(d, kind):
     everyone = [c for c in load_state(d).get("confirmations", []) if c["kind"] == kind]
     cs = [c for c in everyone if c.get("by") == "author" or os.environ.get("FIG_TEST") == "1"]
@@ -367,7 +372,9 @@ def gate(fig, step):
         if len(two) > 1 and not miss: miss.append(f"第 {r} 轮有几版整图等作者选：{'、'.join(two)}。选定后重新记 content 确认")
     if step in (5, 6) and r and confirm_missing(d, "components"):
         from .layers import unchecked
-        if bad := unchecked(d, r): miss.append("这些组件的前后关系还没过，派新的 layers-check 查（见 steps.md 第 4 步），画错的先改：" + "；".join(bad))
+        try: bad = unchecked(d, r, agreed(d))
+        except FigError as e: bad = []; miss.append(f"前后关系的检查记录读不出来：{e}")
+        if bad: miss.append("这些组件的前后关系还没过，派新的 layers-check 查（见 steps.md 第 4 步），画错的先改：" + "；".join(bad))
     if step >= 7: miss += confirm_missing(d, "components")
     if step >= 8:
         if not sha: miss.append(f"缺 {svg.relative_to(d).as_posix()}" if r else "还没有任何一轮（r1/）")
