@@ -502,5 +502,23 @@ def deliver(fig, what, drops=(), same_ok=None):
     hb = heartbeat()
     inside = {c: next((k for k, f in zip(ks, comps(d, r)[c]) if same(figs[0], c, f)), "占位") for c, ks in wait.items()}
     data = record(d, what.strip(), new, figure_changed=moved, same=same_ok if not new and not moved else "")
-    return {"ok": True, **data, "pictures": [p.resolve().as_posix() for p in pics], "url": f"http://localhost:{hb['port'] if hb else 8792}/{fig}/", "hidden": hidden(d, r), "components": sorted(comps(d, r)),
+    res = {"ok": True, **data, "pictures": [p.resolve().as_posix() for p in pics], "url": f"http://localhost:{hb['port'] if hb else 8792}/{fig}/", "hidden": hidden(d, r), "components": sorted(comps(d, r)),
             "choices": [f"{c} 有 {'、'.join(ks)} 几种画法等你选，" + (f"审阅页的整图可以切换着看，先放的是 {inside[c]}" if len(figs) == 1 else "几版整图各放了一种") for c, ks in wait.items()] + ([f"画法 {'、'.join(more)} 没单独出图，在审阅页的整图上切换着看"] if more else []) + [f"你在第 {q} 轮说 {c} {v}，这次还没有动它" for c, q, v in ignored(d)]}
+    ch = [*(["整图"] if res["figure_changed"] else []), *res["changed"]]; path = lambda p: f"<{p}>" if re.search(r"[\s()]", p) else p
+    res["reply"] = "\n".join([f"**第 {r} 轮：{res['what']}**", *(f"![{Path(p).stem}]({path(p)})" for p in res["pictures"]), f"改过的：{'、'.join(ch)}" if ch else f"这次没有改图：{res['same']}", *res["choices"],
+                              f"整图：{res['url']}#fig", f"组件：{res['url']}#comp" if res["components"] else "组件：还没开始画"])
+    core.write_atomic(out / REPLY, res["reply"].encode()); return res
+
+
+REPLY = "回复.md"
+LAST = "全部收尾以后，最后一条命令运行 python tools/fig.py reply {fig}，照它的输出写最后一条回复。"
+
+
+def reply(fig):
+    """最后一条回复要带的图和文字，取自最近一次交付。"""
+    d = core.figdir(fig); r = current_round(d); p = d / f"r{r}/deliver" / REPLY
+    if why := undelivered(d): raise FigError(why, 1)
+    if not p.is_file(): raise FigError(f"第 {r} 轮的交付没有留下回复内容（旧版交付的）。运行 python tools/fig.py deliver {fig} --what \"补交第 {r} 轮\" --same \"没有改图，补贴整图\"", 1)
+    text = p.read_text(encoding="utf-8")
+    if gone := [x for x in re.findall(r"^!\[[^\]]*\]\(<?(.+?)>?\)$", text, re.M) if not Path(x).is_file()]: raise FigError("要贴的图不在了，重新交付：" + "、".join(gone), 1)
+    return text

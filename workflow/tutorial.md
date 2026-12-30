@@ -20,7 +20,7 @@
 告诉用户现在改图、量尺寸、再找两个没参与的子代理检查，大约 5 分钟。
 1. 运行 `fig.py round` 开第 3 轮，第 2 轮的整图和组件会一起带过来。用户选了云 B，就运行 `fig.py place demo_water_cycle cloud=B`。雨滴不是单独的组件，只改整图。用户点名改组件的，照 `steps.md` 走，不省步骤。
 2. 从 `steps.md` 第 7 步做到第 8 步：派 `layout` 直接改 `r3/layout/layout.svg`，只改用户说的地方；再同时派 `figure-check` 和 `science-check`。
-3. `fig.py deliver` 交付，把图贴进会话。改好的意见用 `feedback set` 写回复。示例里原有的第 5 条说的也是雨滴看不清，改了就一起标成已改。
+3. `fig.py deliver` 交付。改好的意见用 `feedback set` 写回复。示例里原有的第 5 条说的也是雨滴看不清，改了就一起标成已改。最后运行 `fig.py reply`，把图放进最后一条回复。
 4. 请用户刷新页面，看第 3 轮和第 2 轮差在哪。
 
 ## 5 定稿

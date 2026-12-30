@@ -442,6 +442,14 @@ class Deliver(unittest.TestCase):
         shutil.rmtree(d / "r2/components/a"); [put(f"r2/components/a/{k}/component.svg", self.comp("a", 1 + i / 2)) for i, k in enumerate("ABCDEFGH")]; deliver.place("H6", ["a=H"]); code, r = fig("deliver", "H6", "--what", "八种"); self.assertEqual((code, [Path(p).stem[-1] for p in r["pictures"][:-1]]), (0, list("ABCDEH"))); self.assertIn("画法 F、G 没单独出图", r["choices"][1])
         deliver.new_round("H6"); put("r3/components/a/Z/component.svg", self.comp("a", 9)); deliver.new_round("H6"); deliver.place("H6", ["a=H"], None, "以 H 为底再改"); self.assertTrue(deliver.wanted(d, 4)["a"][1])  # 第 3 轮没交付过，Z 作者没见过
 
+    def test_last_reply(self):
+        """最后一条回复要带的图：交付时存好，收尾时再给一次；没交付、图没了都不给。"""
+        d, put = self.make("H9"); bad = lambda word: (lambda x: (self.assertEqual(x[0], 1), self.assertIn(word, x[1]["error"])))(fig("reply", "H9")); bad("旧版交付的"); (d / "r1/deliver.json").unlink(); bad("交付")
+        code, r = fig("deliver", "H9", "--what", "第一版"); self.assertEqual(code, 0, r); code, t = fig("reply", "H9"); self.assertEqual((code, t["reply"]), (0, r["reply"])); self.assertTrue(t["reply"].startswith("**第 1 轮：第一版**\n![整图](")); self.assertEqual(re.findall(r"^!\[.*?\]\(<?(.+?)>?\)$", t["reply"], re.M), r["pictures"])
+        out = lambda *a: subprocess.run([sys.executable, str(TOOLS / "fig.py"), *a], capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+        core.feedback_add("H9", "大一点"); self.assertIn("fig.py reply H9", out("feedback", "set", "H9", "1", "--status", "wont", "--reply", "先不改"))
+        p = Path(r["pictures"][0]); b = p.read_bytes(); p.unlink(); bad("要贴的图不在了"); p.write_bytes(b); deliver.new_round("H9"); put("r2/components/a/component.svg", self.comp("a", 9)); bad("第 2 轮")
+
     def test_front_and_back(self):
         """每件都要由独立复核查过谁在前谁在后，才能进第 5、6 步；只换颜色不用重查。"""
         d, put = self.make("H7"); bad = lambda: "".join(layers.unchecked(d, core.current_round(d))); f = lambda c, r=1: d / f"r{r}/components/{c}/component.svg"

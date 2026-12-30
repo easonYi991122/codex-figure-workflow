@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """配图工具。用法：python tools/fig.py <命令>，每个命令都有 --help；加 --json 输出给机器读。"""
-import argparse, importlib, json, os, re, sys, tempfile
+import argparse, importlib, json, os, sys, tempfile
 from pathlib import Path
 
 if sys.version_info < (3, 10): sys.exit("需要 Python 3.10 或更新，现在是 " + sys.version.split()[0])
@@ -94,7 +94,9 @@ def cmd_feedback(a):
     if a.what == "add":
         if (a.fx is None) != (a.fy is None): raise FigError("--fx 和 --fy 要一起给")
         r = core.feedback_add(a.figure, a.text, a.comp, a.fx, a.fy, a.mm, a.round)
-    else: r = core.feedback_set(a.figure, a.n, a.status, a.reply)
+    else:
+        from figlib.deliver import LAST
+        r = core.feedback_set(a.figure, a.n, a.status, a.reply); return r, line(r) + "\n" + LAST.format(fig=a.figure), 0
     return r, line(r), 0
 
 
@@ -127,7 +129,8 @@ def cmd_confirm(a):
 def cmd_gate(a):
     if a.step == 0: return {"ok": True, "step": 0, "missing": []}, "第 0 步不用过闸门", 0
     m = core.gate(a.figure, a.step)
-    return {"ok": not m, "step": a.step, "missing": m}, f"可以开始第 {a.step} 步" if not m else f"还不能开始第 {a.step} 步：\n" + "\n".join("- " + x for x in m), 1 if m else 0
+    from figlib.deliver import LAST
+    return {"ok": not m, "step": a.step, "missing": m}, f"可以开始第 {a.step} 步" + (f"，请作者看图。{LAST.format(fig=a.figure)}" if a.step in (3, 6, 9) else "") if not m else f"还不能开始第 {a.step} 步：\n" + "\n".join("- " + x for x in m), 1 if m else 0
 
 
 def cmd_round(a):
@@ -143,12 +146,16 @@ def cmd_place(a):
 
 
 def cmd_deliver(a):
-    from figlib.deliver import deliver
+    from figlib.deliver import LAST, deliver
     r = deliver(a.figure, a.what, a.drop or (), a.same); seen = "\n\n（不用贴）作者在审阅页看不到这些图。要给作者看的，放进 components/ 或整图：" + "、".join(r["hidden"][:5]) + (f" 等 {len(r['hidden'])} 张" if len(r["hidden"]) > 5 else "") if r["hidden"] else ""
     if not r["ok"]: return r, "还没改完，先别告诉作者改好了：\n" + "\n".join("- " + m for m in r["missing"]) + seen, 1
-    ch = [*(["整图"] if r["figure_changed"] else []), *r["changed"]]; path = lambda p: f"<{p}>" if re.search(r"[\s()]", p) else p
-    return r, "\n".join([f"第 {r['round']} 轮两边一致，可以给作者看。把下面这段连图一起贴进会话：", "", f"**第 {r['round']} 轮：{r['what']}**", *(f"![{os.path.splitext(os.path.basename(p))[0]}]({path(p)})" for p in r["pictures"]),
-                         f"改过的：{'、'.join(ch)}" if ch else f"这次没有改图：{r['same']}", *r["choices"], f"整图：{r['url']}#fig", *([f"组件：{r['url']}#comp"] if r["components"] else ["组件：还没开始画"])]) + seen, 0
+    return r, f"第 {r['round']} 轮两边一致，可以给作者看。最后一条回复要带上这一段，图一张不漏：\n\n{r['reply']}\n\n（不用贴）{LAST.format(fig=a.figure)}{seen}", 0
+
+
+def cmd_reply(a):
+    from figlib.deliver import reply
+    t = reply(a.figure)
+    return {"ok": True, "reply": t}, f"现在就写最后一条回复，后面不再运行别的命令。下面这段连图片语法原样放在回复正文开头，再写你要说的话。看图工具打开过、过程消息里出现过都不算，作者看不到。\n\n{t}", 0
 
 
 def cmd_freeze(a):
@@ -203,6 +210,7 @@ def parser():
     cmd("round", cmd_round, "开新一轮：把整图和全部组件原样带过来", fig, ("--draft", dict(action="store_true", help="重新出构图：只带组件，不带整图")))
     cmd("place", cmd_place, "把改过的组件放回整图原来的位置", fig, ("ids", dict(nargs="*", help="组件 id，有几种画法就写 cloud=B；不写就是全部对不上的")), ("--in", dict(dest="into", help="本轮有几版构图时，放进哪一版")), ("--words", dict(help="作者在会话里选了或改选这种画法的原话，和 cloud=B 一起用")))
     cmd("deliver", cmd_deliver, "交付：核对组件和整图一致，出图，给出要贴进会话的内容", fig, ("--what", dict(required=True, help="这一轮改了什么")), ("--drop", dict(action="append", help='作者不要的组件：组件id="作者原话"，可重复')), ("--same", dict(help="图没有改动时写明原因")))
+    cmd("reply", cmd_reply, "最后一条命令：给出最后一条回复要贴的图和文字", fig)
     cmd("freeze", cmd_freeze, "定稿", fig)
     cmd("demo", cmd_demo, "复制一份示例图来练习")
     cmd("status", cmd_status, "到哪一步、缺什么", fig)
