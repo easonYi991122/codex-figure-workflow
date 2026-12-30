@@ -422,6 +422,10 @@ class Deliver(unittest.TestCase):
         deliver.new_round("H3"); shutil.rmtree(d / "r2/components/a"); new("S0", "S1"); deliver.place("H3", ["a=S0"]); deliver.record(d); time.sleep(1.1); deliver.new_round("H3"); shutil.rmtree(d / "r3/components/a/S1"); new("S0", "A", "B")
         deliver.place("H3", ["a=S0"], None, "还是 S0 自然，光影再改改"); self.assertTrue(wait()); deliver.place("H3", ["a=B"]); self.assertEqual(bad(), ""); time.sleep(1.1); deliver.record(d); self.assertTrue(wait())
         time.sleep(1.1); deliver.place("H3", ["a=A"], None, "用 A"); self.assertFalse(wait()); self.assertEqual(bad(), "")
+        put("r3/components/a/A/component.svg", self.comp("a", 7)); put("r3/components/a/B/component.svg", self.comp("a", 8)); deliver.place("H3", ["a=A"]); seen = []  # 选定以后，拼图只列用上的那种
+        from unittest import mock
+        with mock.patch("figlib.check.sheet", lambda out, fs: seen.extend(fs)), mock.patch("figlib.check.render_png", lambda *a, **k: None), mock.patch("figlib.render.heartbeat", lambda *a, **k: None): deliver.deliver("H3", "改 A")
+        self.assertEqual([f.parent.name for f in seen], ["A"])
 
     def test_answers_sent_late(self):
         """下一轮画到一半时作者才说要重画：交付时要说出来，没改之前不能当成通过。"""

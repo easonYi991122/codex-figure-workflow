@@ -496,7 +496,8 @@ def deliver(fig, what, drops=(), same_ok=None):
             for k, b in looks_.items(): q = Path(t) / "layout.svg"; q.write_bytes(b); p = out / f"整图_画法{k}.png"; render_png(q, p, 200); pics.append(p)
     else:
         for f in figs: p = out / (f"整图_{f.parent.name}.png" if len(figs) > 1 else "整图.png"); render_png(f, p, 200); pics.append(p)
-    if show_ := [x for c in new for x in comps(d, r)[c]][:40]: sheet(out / "改过的组件.png", show_); pics.append(out / "改过的组件.png")
+    used = {(c, k) for f in figs for c, k in holds(f).items()}; picked = lambda c, x: c in wait or not any(c == u for u, _ in used) or (c, x.parent.name) in used  # 选定了就只列用上的那种
+    if show_ := [x for c in new for x in comps(d, r)[c] if picked(c, x)][:40]: sheet(out / "改过的组件.png", show_); pics.append(out / "改过的组件.png")
     if files != files_now(d): raise FigError("出图的时候文件又变了，等别的子代理停下再交付")
     hb = heartbeat()
     inside = {c: next((k for k, f in zip(ks, comps(d, r)[c]) if same(figs[0], c, f)), "占位") for c, ks in wait.items()}
