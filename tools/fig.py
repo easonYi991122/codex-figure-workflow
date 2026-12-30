@@ -147,15 +147,15 @@ def cmd_place(a):
 
 def cmd_deliver(a):
     from figlib.deliver import LAST, deliver
-    r = deliver(a.figure, a.what, a.drop or (), a.same); seen = "\n\n（不用贴）作者在审阅页看不到这些图。要给作者看的，放进 components/ 或整图：" + "、".join(r["hidden"][:5]) + (f" 等 {len(r['hidden'])} 张" if len(r["hidden"]) > 5 else "") if r["hidden"] else ""
+    r = deliver(a.figure, a.what, a.drop or (), a.same); seen = "\n\n（不用写进回复）作者在审阅页看不到这些图。要给作者看的，放进 components/ 或整图：" + "、".join(r["hidden"][:5]) + (f" 等 {len(r['hidden'])} 张" if len(r["hidden"]) > 5 else "") if r["hidden"] else ""
     if not r["ok"]: return r, "还没改完，先别告诉作者改好了：\n" + "\n".join("- " + m for m in r["missing"]) + seen, 1
-    return r, f"第 {r['round']} 轮两边一致，可以给作者看。最后一条回复要带上这一段，图一张不漏：\n\n{r['reply']}\n\n（不用贴）{LAST.format(fig=a.figure)}{seen}", 0
+    return r, f"第 {r['round']} 轮两边一致，可以给作者看。最后一条回复要带上这一段：\n\n{r['reply']}\n\n（不用写进回复）{LAST.format(fig=a.figure)}{seen}", 0
 
 
 def cmd_reply(a):
     from figlib.deliver import reply
-    t = reply(a.figure)
-    return {"ok": True, "reply": t}, f"现在就写最后一条回复，后面不再运行别的命令。下面这段连图片语法原样放在回复正文开头，再写你要说的话。看图工具打开过、过程消息里出现过都不算，作者看不到。\n\n{t}", 0
+    t, pics = reply(a.figure); n = "\n"
+    return {"ok": True, "reply": t, "pictures": pics}, f"还有两步，中间不做别的：\n1. 用看图工具逐张打开下面的图，作者靠这一步在会话里看到图：\n{n.join(pics)}\n2. 马上写最后一条回复，开头原样放下面这段，再说一句“图在上面的看图记录里，也可以点链接看大图”。不写 ![]() 贴图，回复里显示不出来；不说“已贴图”。\n\n{t}", 0
 
 
 def cmd_freeze(a):
@@ -209,8 +209,8 @@ def parser():
     cmd("gate", cmd_gate, "能不能开始这一步", fig, ("step", dict(type=int)))
     cmd("round", cmd_round, "开新一轮：把整图和全部组件原样带过来", fig, ("--draft", dict(action="store_true", help="重新出构图：只带组件，不带整图")))
     cmd("place", cmd_place, "把改过的组件放回整图原来的位置", fig, ("ids", dict(nargs="*", help="组件 id，有几种画法就写 cloud=B；不写就是全部对不上的")), ("--in", dict(dest="into", help="本轮有几版构图时，放进哪一版")), ("--words", dict(help="作者在会话里选了或改选这种画法的原话，和 cloud=B 一起用")))
-    cmd("deliver", cmd_deliver, "交付：核对组件和整图一致，出图，给出要贴进会话的内容", fig, ("--what", dict(required=True, help="这一轮改了什么")), ("--drop", dict(action="append", help='作者不要的组件：组件id="作者原话"，可重复')), ("--same", dict(help="图没有改动时写明原因")))
-    cmd("reply", cmd_reply, "最后一条命令：给出最后一条回复要贴的图和文字", fig)
+    cmd("deliver", cmd_deliver, "交付：核对组件和整图一致，出图，给出要告诉作者的内容", fig, ("--what", dict(required=True, help="这一轮改了什么")), ("--drop", dict(action="append", help='作者不要的组件：组件id="作者原话"，可重复')), ("--same", dict(help="图没有改动时写明原因")))
+    cmd("reply", cmd_reply, "最后一条命令：给出要打开给作者看的图，和最后一条回复要带的话", fig)
     cmd("freeze", cmd_freeze, "定稿", fig)
     cmd("demo", cmd_demo, "复制一份示例图来练习")
     cmd("status", cmd_status, "到哪一步、缺什么", fig)

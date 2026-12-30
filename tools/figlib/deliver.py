@@ -290,7 +290,7 @@ def record(d, what="", changed=(), **more):
 
 def undelivered(d, since=None, comp=None):
     """当前这一轮（since 之后）交付过没有；空串 = 交付过，而且之后没再改。"""
-    r = current_round(d); rec = read_json(d / f"r{r}/deliver.json"); do = f"先运行 python tools/fig.py deliver {d.name} --what \"改了什么\"，把它给出的内容贴进会话"
+    r = current_round(d); rec = read_json(d / f"r{r}/deliver.json"); do = f"先运行 python tools/fig.py deliver {d.name} --what \"改了什么\"，再运行 python tools/fig.py reply"
     if not isinstance(rec, dict) or not rec.get("files"): return f"第 {r} 轮还没交付。{do}"
     if rec["files"] != files_now(d) or rec.get("notes") not in (None, notes_now(d)): return f"第 {r} 轮交付之后图又改了。{do}"
     if since and core.when(rec["at"]) < core.when(since): return f"第 {r} 轮是在这条意见之前交付的。{do}"
@@ -487,7 +487,7 @@ def deliver(fig, what, drops=(), same_ok=None):
     open_ = [str(f["n"]) for f in need_json(d / "feedback.json") if f["status"] == "open"]
     if rec and not new and not moved and not same_ok and rec[-1].get("notes") in (None, notes_now(d)): return no("整图和组件都和上次交付的一模一样" + (f"，可是还有第 {'、'.join(open_)} 条意见没处理" if open_ else "") + "。改动要落进这一轮；确实不用改图的，加 --same 写明原因")
     out = d / f"r{r}/deliver"; out.mkdir(exist_ok=True); figs = figures(d, r); pics = {}; wait = {c: [f.parent.name for f in fs] for c, (fs, w) in wanted(d, r).items() if w}
-    tag = f"r{r}_{time.strftime('%H%M%S')}"  # App 贴图认不了中文文件名，同名的图重画后还会显示旧的：用英文名，每次交付都换
+    tag = f"r{r}_{time.strftime('%H%M%S')}"  # 网址里的中文名会变成乱码，同名的图重画后 App 可能还显示旧的：用英文名，每次交付都换
     def pic(label, *part): p = out / ("_".join([*part[:1], tag, *(re.sub(r"[^A-Za-z0-9-]", "", x) or str(len(pics) + 1) for x in part[1:])]) + ".png"); pics[label] = p; return p
     kinds = list(dict.fromkeys(k for ks in wait.values() for k in ks)) if len(figs) == 1 else []
     now_in = holds(figs[0]) if kinds else {}; kinds.sort(key=lambda k: k not in now_in.values()); more, kinds = kinds[6:], sorted(kinds[:6]); show_k = {k: {c: k for c, ks in wait.items() if k in ks} for k in kinds}  # 最多出六张，正装着的一定有
@@ -506,21 +506,24 @@ def deliver(fig, what, drops=(), same_ok=None):
     data = record(d, what.strip(), new, figure_changed=moved, same=same_ok if not new and not moved else "")
     res = {"ok": True, **data, "pictures": [p.resolve().as_posix() for p in pics.values()], "url": f"http://localhost:{hb['port'] if hb else 8792}/{fig}/", "hidden": hidden(d, r), "components": sorted(comps(d, r)),
             "choices": [f"{c} 有 {'、'.join(ks)} 几种画法等你选，" + (f"审阅页的整图可以切换着看，先放的是 {inside[c]}" if len(figs) == 1 else "几版整图各放了一种") for c, ks in wait.items()] + ([f"画法 {'、'.join(more)} 没单独出图，在审阅页的整图上切换着看"] if more else []) + [f"你在第 {q} 轮说 {c} {v}，这次还没有动它" for c, q, v in ignored(d)]}
-    ch = [*(["整图"] if res["figure_changed"] else []), *res["changed"]]; path = lambda p: f"<{p}>" if re.search(r"[\s()]", p) else p
-    res["reply"] = "\n".join([f"**第 {r} 轮：{res['what']}**", *(f"![{n}]({path(p)})" for n, p in zip(pics, res["pictures"])), f"改过的：{'、'.join(ch)}" if ch else f"这次没有改图：{res['same']}", *res["choices"],
-                              f"整图：{res['url']}#fig", f"组件：{res['url']}#comp" if res["components"] else "组件：还没开始画"])
+    ch = [*(["整图"] if res["figure_changed"] else []), *res["changed"]]
+    res["reply"] = "\n".join([f"**第 {r} 轮：{res['what']}**", *(f"[打开{n}]({res['url']}file/r{r}/deliver/{p.name})" for n, p in pics.items()), f"改过的：{'、'.join(ch)}" if ch else f"这次没有改图：{res['same']}", *res["choices"],
+                              f"审阅页的整图：{res['url']}#fig", f"审阅页的组件：{res['url']}#comp" if res["components"] else "组件：还没开始画"])
     core.write_atomic(out / REPLY, res["reply"].encode()); return res
 
 
 REPLY = "回复.md"
-LAST = "全部收尾以后，最后一条命令运行 python tools/fig.py reply {fig}，照它的输出写最后一条回复。"
+LAST = "全部收尾以后，最后一条命令运行 python tools/fig.py reply {fig}，照它的输出给作者看图、写最后一条回复。"
 
 
 def reply(fig):
-    """最后一条回复要带的图和文字，取自最近一次交付。"""
+    """收尾要给作者看的图和回复里要带的话，取自最近一次交付。图要用看图工具打开：App 的回复里显示不了本机的图（openai/codex#69456）。"""
+    from .render import heartbeat
     d = core.figdir(fig); r = current_round(d); p = d / f"r{r}/deliver" / REPLY
     if why := undelivered(d): raise FigError(why, 1)
-    if not p.is_file(): raise FigError(f"第 {r} 轮的交付没有留下回复内容（旧版交付的）。运行 python tools/fig.py deliver {fig} --what \"补交第 {r} 轮\" --same \"没有改图，补贴整图\"", 1)
+    if not p.is_file(): raise FigError(f"第 {r} 轮的交付没有留下回复内容（旧版交付的）。运行 python tools/fig.py deliver {fig} --what \"补交第 {r} 轮\" --same \"没有改图，补看整图\"", 1)
     text = p.read_text(encoding="utf-8")
-    if gone := [x for x in re.findall(r"^!\[[^\]]*\]\(<?(.+?)>?\)$", text, re.M) if not Path(x).is_file()]: raise FigError("要贴的图不在了，重新交付：" + "、".join(gone), 1)
-    return text
+    pics = [p.parent / x for x in re.findall(r"^\[打开[^\]]*\]\(\S+/deliver/([^/)\s]+\.png)\)$", text, re.M)]
+    if not pics or not all(x.is_file() for x in pics): raise FigError("要给作者看的图不在了，重新交付：" + "、".join(x.name for x in pics if not x.is_file()), 1)
+    if hb := heartbeat(): text = re.sub(r"http://localhost:\d+/", f"http://localhost:{hb['port']}/", text)  # 助手可能换过端口
+    return text, [x.resolve().as_posix() for x in pics]

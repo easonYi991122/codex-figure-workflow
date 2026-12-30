@@ -410,7 +410,7 @@ class Deliver(unittest.TestCase):
         d, put = self.make("H2"); put("r1/components/b/component.svg", self.comp("b")); deliver.new_round("H2")
         for c in "ab": shutil.rmtree(d / f"r2/components/{c}")
         for c, k, n in (("a", "A", 3), ("a", "B", 4), ("a", "S0", 6), ("b", "A", 2), ("b", "B", 5)): put(f"r2/components/{c}/{k}/component.svg", self.comp(c, n))
-        self.assertRaisesRegex(core.FigError, "还没选", deliver.place, "H2"); deliver.place("H2", ["a=B", "b=B"]); code, r = fig("deliver", "H2", "--what", "各出几种"); self.assertEqual(code, 0, r); self.assertEqual(re.findall(r"^!\[(.*?)\]", r["reply"], re.M), ["整图_画法A", "整图_画法B", "整图_画法S0", "改过的组件"]); [self.assertRegex(Path(p).name, r"^(figure_r2_\d{6}_(A|B|S0)|changed_r2_\d{6})\.png$") for p in r["pictures"]]; self.assertTrue(all(Path(p).is_file() for p in r["pictures"])); self.assertEqual(len({Path(p).read_bytes() for p in r["pictures"]}), 4)
+        self.assertRaisesRegex(core.FigError, "还没选", deliver.place, "H2"); deliver.place("H2", ["a=B", "b=B"]); code, r = fig("deliver", "H2", "--what", "各出几种"); self.assertEqual(code, 0, r); self.assertEqual(re.findall(r"^\[打开(.*?)\]", r["reply"], re.M), ["整图_画法A", "整图_画法B", "整图_画法S0", "改过的组件"]); [self.assertRegex(Path(p).name, r"^(figure_r2_\d{6}_(A|B|S0)|changed_r2_\d{6})\.png$") for p in r["pictures"]]; self.assertTrue(all(Path(p).is_file() for p in r["pictures"])); self.assertEqual(len({Path(p).read_bytes() for p in r["pictures"]}), 4)
         self.assertIn("可以切换着看，先放的是 B", r["choices"][0]); f = next(p for i, _, p in serve.versions(d) if i == "r2A"); was = f.read_bytes(); self.assertEqual(serve.review(d, False)["versions"][-1]["holds"], {"a": "B", "b": "B"}); got = deliver.tried(d, f, {"a": "S0", "b": "A"}).decode(); self.assertEqual(re.findall(r'data-comp="(\w+)".*?r="(\d)"', got, re.S), [("S0", "6"), ("A", "2")])
         self.assertEqual((deliver.tried(d, f, {"a": "B"}), f.read_bytes()), (was, was)); self.assertRaisesRegex(core.FigError, "换不了", deliver.tried, d, f, {"a": "Z"}); self.assertRaisesRegex(core.FigError, "换不了", deliver.tried, d, f, {"zz": "A"})
         rel = f.relative_to(d).as_posix(); ask = lambda q: Server.ask(self, "/H2/api/figure/" + q); self.assertEqual(ask(rel + "?a=S0&b=A"), (200, got.encode())); self.assertEqual([ask(q)[0] for q in (rel + "?a=Z", "r9/layout/layout.svg?a=A", "../H1/r1/draft/A/layout.svg?a=A", "r1/../state.json", rel + "?a=..%2FA")], [404] * 5)
@@ -443,12 +443,12 @@ class Deliver(unittest.TestCase):
         deliver.new_round("H6"); put("r3/components/a/Z/component.svg", self.comp("a", 9)); deliver.new_round("H6"); deliver.place("H6", ["a=H"], None, "以 H 为底再改"); self.assertTrue(deliver.wanted(d, 4)["a"][1])  # 第 3 轮没交付过，Z 作者没见过
 
     def test_last_reply(self):
-        """最后一条回复要带的图：交付时存好，收尾时再给一次；没交付、图没了都不给。"""
+        """收尾要给作者看的图：交付时存好，收尾时再给一次；没交付、图没了都不给。"""
         d, put = self.make("H9"); bad = lambda word: (lambda x: (self.assertEqual(x[0], 1), self.assertIn(word, x[1]["error"])))(fig("reply", "H9")); bad("旧版交付的"); (d / "r1/deliver.json").unlink(); bad("交付")
-        code, r = fig("deliver", "H9", "--what", "第一版"); self.assertEqual(code, 0, r); code, t = fig("reply", "H9"); self.assertEqual((code, t["reply"]), (0, r["reply"])); self.assertTrue(t["reply"].startswith("**第 1 轮：第一版**\n![整图](")); self.assertEqual(re.findall(r"^!\[.*?\]\(<?(.+?)>?\)$", t["reply"], re.M), r["pictures"])
+        code, r = fig("deliver", "H9", "--what", "第一版"); self.assertEqual(code, 0, r); code, t = fig("reply", "H9"); self.assertEqual((code, t["reply"]), (0, r["reply"])); self.assertRegex(t["reply"], r"^\*\*第 1 轮：第一版\*\*\n\[打开整图\]\(http://localhost:\d+/H9/file/r1/deliver/figure_r1_\d{6}\.png\)"); self.assertEqual(t["pictures"], r["pictures"]); self.assertNotIn("![", t["reply"])
         out = lambda *a: subprocess.run([sys.executable, str(TOOLS / "fig.py"), *a], capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
         core.feedback_add("H9", "大一点"); self.assertIn("fig.py reply H9", out("feedback", "set", "H9", "1", "--status", "wont", "--reply", "先不改"))
-        p = Path(r["pictures"][0]); b = p.read_bytes(); p.unlink(); bad("要贴的图不在了"); p.write_bytes(b); deliver.new_round("H9"); put("r2/components/a/component.svg", self.comp("a", 9)); bad("第 2 轮")
+        p = Path(r["pictures"][0]); b = p.read_bytes(); p.unlink(); bad("要给作者看的图不在了"); p.write_bytes(b); deliver.new_round("H9"); put("r2/components/a/component.svg", self.comp("a", 9)); bad("第 2 轮")
 
     def test_front_and_back(self):
         """每件都要由独立复核查过谁在前谁在后，才能进第 5、6 步；只换颜色不用重查。"""
