@@ -521,9 +521,9 @@ def reply(fig):
     from .render import heartbeat
     d = core.figdir(fig); r = current_round(d); p = d / f"r{r}/deliver" / REPLY
     if why := undelivered(d): raise FigError(why, 1)
-    if not p.is_file(): raise FigError(f"第 {r} 轮的交付没有留下回复内容（旧版交付的）。运行 python tools/fig.py deliver {fig} --what \"补交第 {r} 轮\" --same \"没有改图，补看整图\"", 1)
-    text = p.read_text(encoding="utf-8")
+    text = p.read_text(encoding="utf-8") if p.is_file() else ""
     pics = [p.parent / x for x in re.findall(r"^\[打开[^\]]*\]\(\S+/deliver/([^/)\s]+\.png)\)$", text, re.M)]
-    if not pics or not all(x.is_file() for x in pics): raise FigError("要给作者看的图不在了，重新交付：" + "、".join(x.name for x in pics if not x.is_file()), 1)
+    if not pics: raise FigError(f"第 {r} 轮的交付没有留下回复内容（旧版交付的）。运行 python tools/fig.py deliver {fig} --what \"补交第 {r} 轮\" --same \"没有改图，补看整图\"", 1)
+    if gone := [x.name for x in pics if not x.is_file()]: raise FigError("要给作者看的图不在了，重新交付：" + "、".join(gone), 1)
     if hb := heartbeat(): text = re.sub(r"http://localhost:\d+/", f"http://localhost:{hb['port']}/", text)  # 助手可能换过端口
     return text, [x.resolve().as_posix() for x in pics]
