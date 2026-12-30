@@ -8,7 +8,7 @@
 | 1 | 核验科学内容，备齐参照 | `science`、`refs` | `science/verdict.json`、`refs/` |
 | 2 | 内容卡和构图草稿 | 主控写卡，`layout` 出草稿 | `content_card.md`、`r1/draft/` |
 | 3 ★ | 作者看内容和构图 | 作者 | `confirm … content` |
-| 4 | 画组件，独立对照评级 | `component` 或 `image`、`figure-check` | `r<n>/components/<id>/` |
+| 4 | 画组件，独立对照评级，专查前后关系 | `component` 或 `image`、`figure-check`、`layers-check` | `r<n>/components/<id>/`、`r<n>/check/layers/` |
 | 5 | 组件放回整图，交付 | `fig.py place`、`layout`，`fig.py deliver` | 审阅页“整图”和“组件”同一轮 |
 | 6 ★ | 作者看组件 | 作者 | `confirm … components` |
 | 7 | 装配，脚本测量 | `layout`，`fig.py check` | `r<n>/layout/` |
@@ -39,8 +39,9 @@ NO_GO 时把问题逐个问作者，改好后重新核验。
 1. 先 `fig.py round <图号>` 开新一轮。按选中草稿的占位给每件填 `workflow/templates/task_component.md`，写到 `r<n>/tasks/`。把读图问题、必要约束和参照传全，删掉无依据的造型、公式和特效要求。
 2. 每件一个新子代理，最多同时 3 个。坐标图同样派。重复对象先做最关键的一件，独立评为精修后再供其他件复用，必要时先请作者看风格。
 3. 每件派新的 `figure-check`，用 `task_check.md` 只给看图路径和核对材料。主控看图，核对文件哈希和回报，记在本轮对应复核任务单末尾。未达精修按意见退回，新轮保留其他件，改后另派独立复核。两轮仍未过，列差距给作者决定。
-4. 用 `fig.py sheet` 比光色和风格（传各件已渲染的 `render.png`，不用再渲一遍）。
-5. **组件要在整图里看。** 用 `fig.py place` 装进本轮的整图，它按草稿里的 `data-box` 换掉占位；提示缺 `data-box` 就派 `layout` 补上。原位核对相对大小、线重和可读性，全数达标后 `fig.py deliver`，才请作者审阅。
+4. **专查前后关系。** 评级会漏掉“软管压在试管外面”这类错。本轮画过或动过形状的组件一起派一个新的 `layers-check`（一次最多 5 件，多了分开派，各写 `r<n>/check/layers/<名字>/`）。画错的退回重画再查。没查过的，第 5、6 步的闸门过不去；只换颜色不用重查。作者指出一处前后错误，就把所有组件的同类地方都查一遍。
+5. 用 `fig.py sheet` 比光色和风格（传各件已渲染的 `render.png`，不用再渲一遍）。
+6. **组件要在整图里看。** 用 `fig.py place` 装进本轮的整图，它按草稿里的 `data-box` 换掉占位；提示缺 `data-box` 就派 `layout` 补上。原位核对相对大小、线重和可读性，全数达标后 `fig.py deliver`，才请作者审阅。
 
 ## 5–6 ★ 组件
 作者在“组件”页逐件选“通过、要改、重画”并提交。读 `answers/r<n>.json`（n 是最近一次交付的那一轮；作者在你画下一轮时提交的会记在上一轮，开画前和交付前都再看一眼最新的一份）：

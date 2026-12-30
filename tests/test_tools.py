@@ -7,7 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent; TOOLS = HERE.parent / "tools"
 TMP = Path(tempfile.mkdtemp(prefix="figtest_")).resolve(); os.environ["FIG_ROOT"] = str(TMP); os.environ.pop("FIG_TEST", None)
 sys.dont_write_bytecode = True; sys.path.insert(0, str(TOOLS))
-from figlib import core, deliver, render, serve
+from figlib import core, deliver, layers, render, serve
 
 NS = 'xmlns="http://www.w3.org/2000/svg"'
 GOOD = f'<svg {NS} viewBox="0 0 60 40"><rect data-gap="bg" width="60" height="40" fill="#fff"/><circle data-gap="item" id="dot" cx="15" cy="20" r="6" fill="#28c"/><text data-gap="item" id="t" x="30" y="21" font-family="Arial" font-size="4">Label</text></svg>'
@@ -216,7 +216,7 @@ class Gate(unittest.TestCase):
         for p, bad, step, word in files:
             old = p.read_bytes(); core.write_json(p, bad); self.blocked(d, step, word); p.unlink(); self.blocked(d, step, "缺"); p.write_bytes(old); self.assertEqual(gate("G1", 10), [])
         for p, step, word in ((d / "content_card.md", 4, "文件变了"), (d / "r1/draft/A/layout.svg", 4, "文件变了"), (d / "r1/components/dot/component.svg", 7, "dot")):  # 确认后文件变了
-            old, at = p.read_bytes(), p.stat().st_mtime; p.write_bytes(old + b" "); self.blocked(d, step, word); p.write_bytes(old); os.utime(p, (at, at)); self.assertEqual(gate("G1", 10), [])
+            old, at = p.read_bytes(), p.stat().st_mtime; p.write_bytes(old + b" "); core.write_json(d / "r1/check/layers/verdict.json", {"components": [{"id": "dot", "sha256": core.sha256(d / "r1/components/dot/component.svg"), "verdict": "pass", "pairs": [], "none": "一个圆"}]}); self.blocked(d, step, word); p.write_bytes(old); os.utime(p, (at, at)); self.assertEqual(gate("G1", 10), [])
         core.feedback_add("G1", "字太小"); self.blocked(d, 10, "第 1 条"); core.feedback_set("G1", 1, "done", "放大了"); self.assertIn("增加或改判", "".join(gate("G1", 10))); confirm("G1", "final", "测试", ["r1/layout/layout.svg"], by="test"); self.assertIn("增加或改判", "".join(gate("G1", 10))); final(); self.assertEqual(gate("G1", 10), [])
         (L / "layout.svg").write_bytes(GOOD.encode() + b" "); m = "".join(gate("G1", 10)); self.assertIn("重跑 check", m); self.assertIn("要重查", m); self.assertIn("定稿确认之后文件变了", m)
 
@@ -441,6 +441,23 @@ class Deliver(unittest.TestCase):
         old = self.svg(d, 1); put("r1/layout/layout.svg", old); deliver.record(d); put("r1/layout/layout.svg", old.replace("#fff", "#eee")); deliver.new_round("H6"); put("r2/layout/layout.svg", old); deliver.record(d); self.assertEqual([(d / v["file"]).read_text(encoding="utf-8") for v in serve.review(d, False)["versions"]], [old, old])  # 第 1 版也只看交付过的
         shutil.rmtree(d / "r2/components/a"); [put(f"r2/components/a/{k}/component.svg", self.comp("a", 1 + i / 2)) for i, k in enumerate("ABCDEFGH")]; deliver.place("H6", ["a=H"]); code, r = fig("deliver", "H6", "--what", "八种"); self.assertEqual((code, [Path(p).stem[-1] for p in r["pictures"][:-1]]), (0, list("ABCDEH"))); self.assertIn("画法 F、G 没单独出图", r["choices"][1])
         deliver.new_round("H6"); put("r3/components/a/Z/component.svg", self.comp("a", 9)); deliver.new_round("H6"); deliver.place("H6", ["a=H"], None, "以 H 为底再改"); self.assertTrue(deliver.wanted(d, 4)["a"][1])  # 第 3 轮没交付过，Z 作者没见过
+
+    def test_front_and_back(self):
+        """每件都要由独立复核查过谁在前谁在后，才能进第 5、6 步；只换颜色不用重查。"""
+        d, put = self.make("H7"); bad = lambda: "".join(layers.unchecked(d, core.current_round(d))); f = lambda c, r=1: d / f"r{r}/components/{c}/component.svg"
+        pair = {"where": "吸管过瓶口", "should": "前口沿在前", "seen": "前口沿在前", "ok": True}; one = lambda c, r=1, **k: {"id": c, "sha256": core.sha256(f(c, r)), "verdict": "pass", "pairs": [pair], **k}; say = lambda *L, at="", r=1: core.write_json(d / f"r{r}/check/layers{at}/verdict.json", {"components": list(L)})
+        self.assertIn("a 没查过", bad()); self.assertIn("layers-check", "".join(core.gate("H7", 5))); self.assertNotIn("layers-check", "".join(core.gate("H7", 4) + core.gate("H7", 7)))
+        say(one("a", verdict="ok"), at="/x"); say(one("b", pairs=[], none="坐标图"), at="/y"); self.assertEqual(bad(), ""); self.assertNotIn("layers-check", "".join(core.gate("H7", 5) + core.gate("H7", 6)))
+        for x, word in ((one("a", pairs=[]), "一处都没列"), (one("a", pairs=[{**pair, "ok": False}]), "前后画错：吸管过瓶口"), (one("a", verdict="fix"), "结论是 fix"), (one("a", pairs=[{"where": "口"}]), "有的地方没写全"), (one("a", pairs="无"), "没写 pairs"), (one("a", sha256="0"), "没查过")):
+            shutil.rmtree(d / "r1/check/layers"); say(x, one("b")); self.assertIn("a " + word, bad())
+        core.write_json(d / "r1/check/layers/verdict.json", []); self.assertRaisesRegex(core.FigError, "要写成", bad); say(one("a"), one("b")); old = f("a").read_text(encoding="utf-8"); deliver.new_round("H7"); self.assertEqual(bad(), "")
+        self.assertIn('fill="url(#g)"', old)
+        for new in (old.replace("#28c", "#c03"), old.replace('fill="url(#g)"', 'fill="#c03"')): put("r2/components/a/component.svg", new); self.assertEqual(bad(), "")  # 换颜色不用重查
+        for new in (old.replace('fill="url(#g)"', 'fill="none"'), old.replace("</svg>", '<rect width="2" height="2"/></svg>')): put("r2/components/a/component.svg", new); self.assertEqual(bad(), "a 没查过现在这一版")
+
+    def test_zoom(self):
+        d, put = self.make("H8"); svg, out = d / "r1/components/a/component.svg", d / "r1/check/layers/z.png"; code, r = fig("zoom", str(svg), str(out), "--at=0,0,4,2", "--at=1,1,3,3"); self.assertEqual((code, r["size"]), (0, [1610, 860])); code, r = fig("zoom", str(svg), str(out)); self.assertEqual(code, 0); self.assertEqual(max(r["size"][0] - 80, r["size"][1] - 50), 1500)
+        self.assertEqual([fig("zoom", str(svg), str(out), x)[0] for x in ("--at=900,0,4,2", "--at=0,0,0,2", "--at=1,2")], [2, 2, 2]); self.assertEqual(fig("zoom", str(svg), str(svg))[0], 2)
 
     def test_first_delivery_names_only_what_changed(self):
         """以前几轮没交付过，第一次交付也只列真改了的。"""

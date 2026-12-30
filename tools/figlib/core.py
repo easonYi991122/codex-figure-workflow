@@ -365,6 +365,9 @@ def gate(fig, step):
         from .deliver import figures
         miss += confirm_missing(d, "content"); two = [f.parent.name for f in figures(d, r)] if r else []
         if len(two) > 1 and not miss: miss.append(f"第 {r} 轮有几版整图等作者选：{'、'.join(two)}。选定后重新记 content 确认")
+    if step in (5, 6) and r and confirm_missing(d, "components"):
+        from .layers import unchecked
+        if bad := unchecked(d, r): miss.append("这些组件的前后关系还没过，派新的 layers-check 查（见 steps.md 第 4 步），画错的先改：" + "；".join(bad))
     if step >= 7: miss += confirm_missing(d, "components")
     if step >= 8:
         if not sha: miss.append(f"缺 {svg.relative_to(d).as_posix()}" if r else "还没有任何一轮（r1/）")

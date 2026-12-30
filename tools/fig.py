@@ -71,6 +71,12 @@ def cmd_sheet(a):
     return {"ok": True, "out": a.out, "size": [w, h]}, f"拼好了：{a.out}（{w}×{h}，{len(a.items)} 张）", 0
 
 
+def cmd_zoom(a):
+    from figlib.layers import zoom
+    w, h = zoom(a.svg, a.out, a.at or ())
+    return {"ok": True, "out": a.out, "size": [w, h]}, f"{'放大了 ' + str(len(a.at)) + ' 处' if a.at else '出了带坐标格的整件图'}：{a.out}（{w}×{h}）", 0
+
+
 def cmd_pptx(a):
     from figlib.check import render_png
     from figlib.pptx import write_pptx
@@ -176,6 +182,8 @@ def parser():
     cmd("size", cmd_size, "按作者的话改成品尺寸", fig, ("--width", dict(type=float, required=True, help="mm")), ("--height", dict(type=float, required=True, help="高度上限 mm")), ("--words", dict(required=True, help="作者原话")))
     cmd("check", cmd_check, "渲染并量文字和间距", ("svg", {}), ("out", dict(help="输出目录")), ("--min", dict(type=float, help="最小间距 mm，默认用这张图的")), ("--min-pt", dict(type=float, help="最小字号，默认用这张图的")), ("--dpi", dict(type=float, default=600)), ("--no-gap", dict(action="store_true", help="只量文字，不量间距")))
     cmd("sheet", cmd_sheet, "带编号的拼图", ("out", {}), ("items", dict(nargs="+", help="svg 或 png")))
+    box = lambda s: [float(x) for x in s.split(",")] if s.count(",") == 3 else float("x")
+    cmd("zoom", cmd_zoom, "放大几处看谁在前谁在后；不写 --at 就出带坐标格的整件图", ("svg", {}), ("out", dict(help="输出 png")), ("--at", dict(type=box, action="append", metavar="左,上,宽,高", help="左上角的位置和框的宽、高（不是右下角），单位照坐标格，可以写多次；左边是负数写成 --at=-1,2,3,4")))
     cmd("pptx", cmd_pptx, "转成一页 PPTX", ("svg", {}), ("out", {}))
     fb = sub.add_parser("feedback", help="作者意见").add_subparsers(dest="what", required=True, metavar="add|set|list")
     cmd("add", cmd_feedback, "记一条作者原话", fig, ("--text", dict(required=True)), ("--comp", dict(help="组件 id")), ("--fx", num), ("--fy", num), ("--mm", dict(type=pair, help="X,Y")), ("--round", dict(type=int)), to=fb)
