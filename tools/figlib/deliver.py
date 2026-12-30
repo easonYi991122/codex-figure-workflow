@@ -1,6 +1,6 @@
 """交付：同一轮里组件和整图两边都在、而且一样，作者才看得到改动。
 组件由 place 原样装进整图的 <g id="组件"><g data-comp>…</g></g>，核对时逐字比对组件文件，不猜“像不像”。"""
-import base64, copy, functools, re, shutil, struct, tempfile
+import base64, copy, functools, re, shutil, struct, tempfile, time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from . import core
@@ -486,26 +486,28 @@ def deliver(fig, what, drops=(), same_ok=None):
     new = sorted({k for k, _ in by(files, True) - by(last, True)}); moved = by(files, False) != by(last, False)
     open_ = [str(f["n"]) for f in need_json(d / "feedback.json") if f["status"] == "open"]
     if rec and not new and not moved and not same_ok and rec[-1].get("notes") in (None, notes_now(d)): return no("整图和组件都和上次交付的一模一样" + (f"，可是还有第 {'、'.join(open_)} 条意见没处理" if open_ else "") + "。改动要落进这一轮；确实不用改图的，加 --same 写明原因")
-    out = d / f"r{r}/deliver"; out.mkdir(exist_ok=True); figs = figures(d, r); pics = []; wait = {c: [f.parent.name for f in fs] for c, (fs, w) in wanted(d, r).items() if w}
+    out = d / f"r{r}/deliver"; out.mkdir(exist_ok=True); figs = figures(d, r); pics = {}; wait = {c: [f.parent.name for f in fs] for c, (fs, w) in wanted(d, r).items() if w}
+    tag = f"r{r}_{time.strftime('%H%M%S')}"  # App 贴图认不了中文文件名，同名的图重画后还会显示旧的：用英文名，每次交付都换
+    def pic(label, *part): p = out / ("_".join([*part[:1], tag, *(re.sub(r"[^A-Za-z0-9-]", "", x) or str(len(pics) + 1) for x in part[1:])]) + ".png"); pics[label] = p; return p
     kinds = list(dict.fromkeys(k for ks in wait.values() for k in ks)) if len(figs) == 1 else []
     now_in = holds(figs[0]) if kinds else {}; kinds.sort(key=lambda k: k not in now_in.values()); more, kinds = kinds[6:], sorted(kinds[:6]); show_k = {k: {c: k for c, ks in wait.items() if k in ks} for k in kinds}  # 最多出六张，正装着的一定有
     if show_k:  # 还在选画法：每一种都装进整图出一张，不能只让作者看其中一种
         try: looks_ = {k: tried(d, figs[0], x) for k, x in show_k.items()}
         except FigError as e: return no(f"几种画法要都能装进整图，作者才好比：{e}")
         with tempfile.TemporaryDirectory(dir=out, prefix=".tmp_") as t:
-            for k, b in looks_.items(): q = Path(t) / "layout.svg"; q.write_bytes(b); p = out / f"整图_画法{k}.png"; render_png(q, p, 200); pics.append(p)
+            for k, b in looks_.items(): q = Path(t) / "layout.svg"; q.write_bytes(b); render_png(q, pic(f"整图_画法{k}", "figure", k), 200)
     else:
-        for f in figs: p = out / (f"整图_{f.parent.name}.png" if len(figs) > 1 else "整图.png"); render_png(f, p, 200); pics.append(p)
+        for f in figs: render_png(f, pic(f"整图_{f.parent.name}", "figure", f.parent.name) if len(figs) > 1 else pic("整图", "figure"), 200)
     used = {(c, k) for f in figs for c, k in holds(f).items()}; picked = lambda c, x: c in wait or not any(c == u for u, _ in used) or (c, x.parent.name) in used  # 选定了就只列用上的那种
-    if show_ := [x for c in new for x in comps(d, r)[c] if picked(c, x)][:40]: sheet(out / "改过的组件.png", show_); pics.append(out / "改过的组件.png")
+    if show_ := [x for c in new for x in comps(d, r)[c] if picked(c, x)][:40]: sheet(pic("改过的组件", "changed"), show_)
     if files != files_now(d): raise FigError("出图的时候文件又变了，等别的子代理停下再交付")
     hb = heartbeat()
     inside = {c: next((k for k, f in zip(ks, comps(d, r)[c]) if same(figs[0], c, f)), "占位") for c, ks in wait.items()}
     data = record(d, what.strip(), new, figure_changed=moved, same=same_ok if not new and not moved else "")
-    res = {"ok": True, **data, "pictures": [p.resolve().as_posix() for p in pics], "url": f"http://localhost:{hb['port'] if hb else 8792}/{fig}/", "hidden": hidden(d, r), "components": sorted(comps(d, r)),
+    res = {"ok": True, **data, "pictures": [p.resolve().as_posix() for p in pics.values()], "url": f"http://localhost:{hb['port'] if hb else 8792}/{fig}/", "hidden": hidden(d, r), "components": sorted(comps(d, r)),
             "choices": [f"{c} 有 {'、'.join(ks)} 几种画法等你选，" + (f"审阅页的整图可以切换着看，先放的是 {inside[c]}" if len(figs) == 1 else "几版整图各放了一种") for c, ks in wait.items()] + ([f"画法 {'、'.join(more)} 没单独出图，在审阅页的整图上切换着看"] if more else []) + [f"你在第 {q} 轮说 {c} {v}，这次还没有动它" for c, q, v in ignored(d)]}
     ch = [*(["整图"] if res["figure_changed"] else []), *res["changed"]]; path = lambda p: f"<{p}>" if re.search(r"[\s()]", p) else p
-    res["reply"] = "\n".join([f"**第 {r} 轮：{res['what']}**", *(f"![{Path(p).stem}]({path(p)})" for p in res["pictures"]), f"改过的：{'、'.join(ch)}" if ch else f"这次没有改图：{res['same']}", *res["choices"],
+    res["reply"] = "\n".join([f"**第 {r} 轮：{res['what']}**", *(f"![{n}]({path(p)})" for n, p in zip(pics, res["pictures"])), f"改过的：{'、'.join(ch)}" if ch else f"这次没有改图：{res['same']}", *res["choices"],
                               f"整图：{res['url']}#fig", f"组件：{res['url']}#comp" if res["components"] else "组件：还没开始画"])
     core.write_atomic(out / REPLY, res["reply"].encode()); return res
 
