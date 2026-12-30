@@ -157,9 +157,9 @@ def main_file(x): return next((x / n for n in MAIN if (x / n).is_file()), None)
 def is_main(rel): return bool(re.fullmatch(r"r[1-9]\d*/components/[^_./][^/]*/([^_./][^/]*/)?(component\.svg|image\.png)", rel))
 
 
-def components(d):
+def components(d, base=None):
     """最近有 components/ 的一轮：[(组件目录, [(候选名, 候选目录)])]。有子目录候选就用子目录，否则组件目录自己是唯一一版。"""
-    return [(c, [(x.name, x) for x in dirs(c) if main_file(x) or (x / "preview.png").is_file()] or [("A", c)]) for c in dirs(d / f"r{comp_round(d)}" / "components")]
+    return [(c, [(x.name, x) for x in dirs(c) if main_file(x) or (x / "preview.png").is_file()] or [("A", c)]) for c in dirs((base or d / f"r{comp_round(d)}") / "components")]
 
 
 def new(fig, title, w, h, min_mm=MIN_MM, min_pt=MIN_PT):
@@ -286,11 +286,13 @@ def against(x, cand):
 
 def one_choice(d, got):
     """每件只能确认一种画法，而且不能和作者在审阅页选的相反。"""
-    cr = comp_round(d); said = page_says(d); seen = {}
+    from .deliver import ignored
+    cr = comp_round(d); said = page_says(d); seen = {}; late = {c: (q, v) for c, q, v in ignored(d)}
     for f in filter(is_main, got):
         p = f.split("/"); c, cand = p[2], p[3] if len(p) == 5 else "A"
         if seen.setdefault((p[0], c), cand) != cand: raise FigError(f"{c} 有几种画法，--files 只写作者选的那一种")
         x = said.get(c)
+        if late.get(c) and p[0] == f"r{cr}": raise FigError(f"作者在第 {late[c][0]} 轮的审阅页说 {c} {late[c][1]}，图还没有动过，不能确认。改好再交付；作者改了主意，就请作者在审阅页给它重新选一次")
         if p[0] == f"r{cr}" and against(x, cand): raise FigError(f"作者在审阅页给 {c} 选的是“{x.get('verdict') or '没选'}”、画法 {x.get('cand') or '没选'}，和这次确认不一致。请作者在审阅页改选后再记")
 
 

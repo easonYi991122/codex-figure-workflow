@@ -140,36 +140,41 @@ def figures(d, r):
     return [f for f in L if f.relative_to(d).as_posix() in picked] or L
 
 
-def comps(d, r):
-    """第 r 轮的组件：{id: [各画法的主文件]}。"""
-    return {c.name: [f for x in ([y for y in dirs(c) if main_file(y)] or [c]) if (f := main_file(x))] for c in dirs(d / f"r{r}/components")}
+def comps_in(base):
+    """base/components 里的组件：{id: [各画法的主文件]}。"""
+    return {c.name: [f for x in ([y for y in dirs(c) if main_file(y)] or [c]) if (f := main_file(x))] for c in dirs(base / "components")}
+
+
+def comps(d, r): return comps_in(d / f"r{r}")
 
 
 def comp_round_before(d, r): return next((q for q in reversed(rounds(d)) if q < r and comps(d, q)), None)
 
 
 def choices(d):
-    """作者历次选的画法，新的在前：[(时间, 组件, 画法, 哪一轮)]。审阅页提交的答案、会话里的确认和 place --words 记的一起算；按画法的名字认，改了内容还是那一种。"""
+    """作者历次选的画法，新的在前：[(时间, 组件, 画法, 哪一轮)]。审阅页提交的答案、会话里的确认和 place --words 记的一起算；按画法的名字认，改了内容还是那一种。
+    最后一项：是不是会话里说的。说的时候这一轮要是还没交付，这一轮新出的画法作者就还没见过。"""
     out = []
     for r in rounds(d):
         a = read_json(d / "answers" / f"r{r}.json")
-        if isinstance(a, dict) and a.get("at") and a.get("submitted"): out += [(core.when(a["at"]), x.get("id"), x["cand"], r) for x in a.get("items", []) if isinstance(x, dict) and x.get("cand")]
+        if isinstance(a, dict) and a.get("at") and a.get("submitted"): out += [(core.when(a["at"]), x.get("id"), x["cand"], r, False) for x in a.get("items", []) if isinstance(x, dict) and x.get("cand")]
     for c in core.load_state(d).get("confirmations", []):
-        if c.get("kind") == "components": out += [(core.when(c["at"]), p[2], p[3], int(p[0][1:])) for f in c.get("files", {}) if is_main(f) and len(p := f.split("/")) == 5]
-    out += [(core.when(c["at"]), c["comp"], c["cand"], c["round"]) for c in core.load_state(d).get("choices", [])]
+        if c.get("kind") == "components": out += [(core.when(c["at"]), p[2], p[3], int(p[0][1:]), False) for f in c.get("files", {}) if is_main(f) and len(p := f.split("/")) == 5]
+    out += [(core.when(c["at"]), c["comp"], c["cand"], c["round"], True) for c in core.load_state(d).get("choices", [])]
     return sorted(out, key=lambda x: x[0], reverse=True)
 
 
 def wanted(d, r):
     """每件该放哪个文件：{id: ([可以放的], 还在等作者选？)}。作者选过就沿用，直到又出了新画法。"""
-    out = {}; said = choices(d)
+    out = {}; said = choices(d); done = [n for n in rounds(d) if (read_json(d / f"r{n}/deliver.json") or {}).get("files")]
+    skipped = {n for n in rounds(d) if done and n > done[0] and n not in done}  # 整轮没交付过，作者没见过
     for c, fs in comps(d, r).items():
         names = {f.parent.name: f for f in fs}
         if len(fs) < 2: out[c] = fs, False; continue
-        at, _, k, q = next((x for x in said if x[1] == c and x[2] in names), (None, c, None, 0))
+        at, _, k, q, told = next((x for x in said if x[1] == c and x[2] in names), (None, c, None, 0, False))
         if not k: out[c] = fs, True; continue
         shown = (read_json(d / f"r{q}/deliver.json") or {}).get("shown")  # 这一轮每种画法第一次交付给作者的时间
-        seen = {f.parent.name for n in rounds(d) if n < q or n == q and shown is None for f in comps(d, n).get(c, [])} | {k2 for k2, t in (shown or {}).get(c, {}).items() if core.when(t) <= at}
+        seen = {f.parent.name for n in rounds(d) if n < q and n not in skipped or n == q and shown is None and not told for f in comps(d, n).get(c, [])} | {k2 for k2, t in (shown or {}).get(c, {}).items() if core.when(t) <= at}
         out[c] = (fs, True) if set(names) - seen - {k} else ([names[k]], False)
     return out
 
@@ -223,30 +228,86 @@ def problems(d):
     return out
 
 
-def files_now(d):
-    r = current_round(d); return {f.relative_to(d / f"r{r}").as_posix(): sha256(f) for f in [*figures(d, r), *(x for fs in comps(d, r).values() for x in fs)]}
+def files_now(d, r=None):
+    r = r or current_round(d); return {f.relative_to(d / f"r{r}").as_posix(): sha256(f) for f in [*figures(d, r), *(x for fs in comps(d, r).values() for x in fs)]}
+
+
+def snapshot(d, r):
+    """把这一轮的整图和组件另存一份，审阅页只给作者看这一份：画到一半的不露出来，两边总是一起换。返回目录名。"""
+    top = d / f"r{r}"; out = top / "deliver"; out.mkdir(exist_ok=True); tmp = Path(tempfile.mkdtemp(dir=out, prefix=".tmp_")); src = {*figures(d, r)}
+    for c in dirs(top / "components"):
+        for x in (c, *dirs(c)): src |= {f for f in (main_file(x) or x / "preview.png", x / "notes.json") if f.is_file()}
+    n = max((int(x.name[6:]) for x in out.glob("shown_*") if x.name[6:].isdigit()), default=0) + 1
+    try:
+        (tmp / "x").mkdir()
+        for f in src: (to := tmp / "x" / f.relative_to(top)).parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(f, to)
+        core.replace(tmp / "x", out / f"shown_{n}")
+    finally: shutil.rmtree(tmp, ignore_errors=True)
+    return f"shown_{n}"
+
+
+def published(d):
+    """作者现在看到的是哪一次交付：(轮次, 快照目录)。还没交付过，或是以前没存快照的，返回 None，直接看当前文件。"""
+    for r in reversed(rounds(d)):
+        x = read_json(d / f"r{r}/deliver.json")
+        if not isinstance(x, dict) or not x.get("files"): continue
+        return (r, p) if (p := kept_shot(d, r)) else None
+
+
+def kept_shot(d, r):
+    """第 r 轮最近一次交付的快照目录，没有就是 None。"""
+    s = str((read_json(d / f"r{r}/deliver.json") or {}).get("snapshot") or ""); return p if re.fullmatch(r"shown_\d+", s) and (p := d / f"r{r}/deliver" / s).is_dir() else None
+
+
+def notes_now(d, r=None):
+    """组件名字和说明的指纹。只改了这些也要重新交付，审阅页才会换。"""
+    top = d / f"r{r or current_round(d)}"; return core.hashlib.sha256("".join(f"{p.relative_to(top).as_posix()} {sha256(p)}\n" for c in dirs(top / "components") for x in (c, *dirs(c)) if (p := x / "notes.json").is_file()).encode()).hexdigest()[:16]
+
+
+def ignored(d):
+    """作者说过要改或重画，图却一点没动的组件：[(组件, 哪一轮说的, 怎么说的)]。下一轮画到一半时才提交的也算。"""
+    out, r = [], current_round(d)
+    for c, fs in comps(d, r).items():
+        for q in reversed(rounds(d)):
+            a = read_json(d / "answers" / f"r{q}.json"); x = next((x for x in a.get("items", []) if isinstance(x, dict) and x.get("id") == c and (x.get("cand") or x.get("verdict"))), None) if isinstance(a, dict) and a.get("submitted") else None
+            if not x: continue
+            was = set((x.get("sha") or {}).values()) or {sha256(f) for f in comps(d, q).get(c, [])}
+            if q < r and x.get("verdict") in ("要改", "重画") and fs and all(sha256(f) in was for f in fs): out.append((c, q, x["verdict"] + (f"（{x['note']}）" if x.get("note") else "")))
+            break  # 只看最近一次表态
+    return out
 
 
 def record(d, what="", changed=(), **more):
-    """写交付记录。同一轮交付几次，说明和改过的组件累计。"""
+    """写交付记录，存快照。同一轮交付几次，说明和改过的组件累计。"""
     r = current_round(d); p = d / f"r{r}/deliver.json"; old = read_json(p); old = old if isinstance(old, dict) else {}
     at = now(); shown = {c: {f.parent.name: old.get("shown", {}).get(c, {}).get(f.parent.name, at) for f in fs} for c, fs in comps(d, r).items() if len(fs) > 1}
-    data = {"round": r, "at": at, "shown": shown, "files": files_now(d), "what": what, "changed": sorted(changed), "round_what": [*old.get("round_what", []), what], "round_changed": sorted({*old.get("round_changed", []), *changed}), "dropped": old.get("dropped", {}), **more}
-    write_json(p, data); return data
+    data = {"round": r, "at": at, "shown": shown, "files": files_now(d), "notes": notes_now(d), "what": what, "changed": sorted(changed), "round_what": [*old.get("round_what", []), what], "round_changed": sorted({*old.get("round_changed", []), *changed}), "dropped": old.get("dropped", {}), **more}
+    data["snapshot"] = snapshot(d, r); write_json(p, data)
+    for x in (d / f"r{r}/deliver").glob("shown_*"):  # 留最近五份，没刷新的页面还在用
+        if x.name[6:].isdigit() and int(x.name[6:]) <= int(data["snapshot"][6:]) - 5: shutil.rmtree(x, ignore_errors=True)
+    return data
 
 
 def undelivered(d, since=None, comp=None):
     """当前这一轮（since 之后）交付过没有；空串 = 交付过，而且之后没再改。"""
     r = current_round(d); rec = read_json(d / f"r{r}/deliver.json"); do = f"先运行 python tools/fig.py deliver {d.name} --what \"改了什么\"，把它给出的内容贴进会话"
     if not isinstance(rec, dict) or not rec.get("files"): return f"第 {r} 轮还没交付。{do}"
-    if rec["files"] != files_now(d): return f"第 {r} 轮交付之后图又改了。{do}"
+    if rec["files"] != files_now(d) or rec.get("notes") not in (None, notes_now(d)): return f"第 {r} 轮交付之后图又改了。{do}"
     if since and core.when(rec["at"]) < core.when(since): return f"第 {r} 轮是在这条意见之前交付的。{do}"
     if comp and wanted(d, r).get(comp, ((), False))[1]: return f"{comp} 有几种画法还在等作者选。选好并放进整图，再交付"
     return ""
 
 
 def behind(d):
-    """审阅页顶上给作者的提醒。它出错不能连累整页。"""
+    """审阅页顶上给作者的提醒。看的是快照时，正在改的不会露出来，只说一声。"""
+    if not (why := off(d)): return ""
+    try: r, seen = current_round(d), published(d); late = seen and undelivered(d)
+    except Exception: return why
+    return f"{f'第 {r} 轮' if r != seen[0] else '这一轮'}还在改，画好后整图和组件会一起换上。现在两边都是{f'第 {seen[0]} 轮' if r != seen[0] else '上次交付'}的样子。ChatGPT 说改好了这里却没换，就回对话里让它交付。" if late else why
+
+
+def off(d):
+    """两边哪里还对不上。它出错不能连累整页。"""
     ask = "请回对话里让 ChatGPT 补齐再看。"
     try:
         r, cr = current_round(d), comp_round(d); fr = next((q for q in reversed(rounds(d)) if figures(d, q)), None)
@@ -315,7 +376,7 @@ def place(fig, ids=(), into=None, said=None):
         if not fs or any(same(figs[0], c, x) for x in fs): continue
         if len(fs) > 1: raise FigError(f"{c} 有几种画法，作者还没选。写明先放哪一种，例如 {c}={fs[0].parent.name}")
         todo[c] = fs[0]
-    old = {c: [x for q in rounds(d) for x in comps(d, q).get(c, []) if x.suffix == ".svg"] for c in todo}
+    old = drawings(d, todo)
     with core.lock(d / ".lock"):
         kept, gone = fill(figs[0], todo, old) if todo else ([], [])
         if said: st = core.load_state(d); st.setdefault("choices", []).extend({"at": now(), "round": r, "comp": c, "cand": k, "words": said} for c, k in pick.items()); write_json(d / "state.json", st)
@@ -324,6 +385,29 @@ def place(fig, ids=(), into=None, said=None):
 
 def fill(f, todo, old):
     """把 {组件: 文件} 装进整图文件 f；有一件装不进就整个不动。"""
+    b, kept, gone = dress(f, todo, old); core.write_atomic(f, b); return kept, gone
+
+
+def drawings(d, ids): return {c: [x for q in rounds(d) for x in comps(d, q).get(c, []) if x.suffix == ".svg"] for c in ids}
+def home(f): return f.parents[1] if f.parent.name == "layout" else f.parents[2]  # 整图所在的那一轮（或快照）
+
+
+def holds(f):
+    """整图 f 里，有几种画法的组件各放的是哪一种：{组件: 画法}。认不出的不列。"""
+    return {c: k for c, fs in comps_in(home(f)).items() if len(fs) > 1 and (k := next((x.parent.name for x in fs if same(f, c, x)), None))}
+
+
+def tried(d, f, picks):
+    """换上 {组件: 画法} 以后的整图，只给人看，不改文件。"""
+    all_ = comps_in(home(f)); has = holds(f); todo = {}
+    for c, k in picks.items():
+        if c not in has or not (x := next((x for x in all_[c] if x.parent.name == k), None)): raise FigError(f"整图里的 {c} 换不了画法 {k}")
+        if has[c] != k: todo[c] = x
+    return dress(f, todo, drawings(d, todo))[0] if todo else f.read_bytes()
+
+
+def dress(f, todo, old):
+    """fill 的内容，不写文件：(新的整图, 留下的标签, 换掉的文字)。"""
     for k, v in re.findall(r"\sxmlns:([\w.-]+)\s*=\s*[\"']([^\"']+)", f.read_text(encoding="utf-8-sig")):
         if not re.fullmatch(r"ns\d+", k): ET.register_namespace(k, v)
     ET.register_namespace("", SVG); ET.register_namespace("xlink", HREF[1:].split("}")[0]); root = parse(f); kept, gone = [], []
@@ -332,7 +416,7 @@ def fill(f, todo, old):
         if (s := state(root, c, src)) != "ok": raise FigError(SAY.get(s, "{c} 装进去以后仍和组件文件不一样").format(c=c) + "。整图没有改动")
     ids = [e.get("id") for e in root.iter() if e.get("id")]
     if twice := sorted({i for i in ids if ids.count(i) > 1}): raise FigError(f"整图里有重复的 id：{'、'.join(twice[:6])}。先改掉，整图没有改动")
-    core.write_atomic(f, ET.tostring(root, encoding="utf-8", xml_declaration=True)); return kept, gone
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True), kept, gone
 
 
 def swap(root, c, src, old):
@@ -397,17 +481,25 @@ def deliver(fig, what, drops=(), same_ok=None):
     if drops: drop(d, drops)
     no = lambda *m: {"ok": False, "round": r, "missing": list(m), "hidden": hidden(d, r) if r else []}
     if miss := problems(d): return no(*miss)
-    rec = [x for q in rounds(d) if isinstance(x := read_json(d / f"r{q}/deliver.json"), dict) and x.get("files")]; last = rec[-1]["files"] if rec else {}
+    rec = [x for q in rounds(d) if isinstance(x := read_json(d / f"r{q}/deliver.json"), dict) and x.get("files")]; before = max((q for q in rounds(d) if q < r), default=0); last = rec[-1]["files"] if rec else files_now(d, before) if before else {}
     files = files_now(d); by = lambda fs, comp: {(k.split("/")[1], v) for k, v in fs.items() if k.startswith("components/")} if comp else {v for k, v in fs.items() if not k.startswith("components/")}
     new = sorted({k for k, _ in by(files, True) - by(last, True)}); moved = by(files, False) != by(last, False)
     open_ = [str(f["n"]) for f in need_json(d / "feedback.json") if f["status"] == "open"]
-    if not new and not moved and not same_ok: return no("整图和组件都和上次交付的一模一样" + (f"，可是还有第 {'、'.join(open_)} 条意见没处理" if open_ else "") + "。改动要落进这一轮；确实不用改图的，加 --same 写明原因")
-    out = d / f"r{r}/deliver"; out.mkdir(exist_ok=True); figs = figures(d, r); pics = []
-    for f in figs: p = out / (f"整图_{f.parent.name}.png" if len(figs) > 1 else "整图.png"); render_png(f, p, 200); pics.append(p)
+    if rec and not new and not moved and not same_ok and rec[-1].get("notes") in (None, notes_now(d)): return no("整图和组件都和上次交付的一模一样" + (f"，可是还有第 {'、'.join(open_)} 条意见没处理" if open_ else "") + "。改动要落进这一轮；确实不用改图的，加 --same 写明原因")
+    out = d / f"r{r}/deliver"; out.mkdir(exist_ok=True); figs = figures(d, r); pics = []; wait = {c: [f.parent.name for f in fs] for c, (fs, w) in wanted(d, r).items() if w}
+    kinds = list(dict.fromkeys(k for ks in wait.values() for k in ks)) if len(figs) == 1 else []
+    now_in = holds(figs[0]) if kinds else {}; kinds.sort(key=lambda k: k not in now_in.values()); more, kinds = kinds[6:], sorted(kinds[:6]); show_k = {k: {c: k for c, ks in wait.items() if k in ks} for k in kinds}  # 最多出六张，正装着的一定有
+    if show_k:  # 还在选画法：每一种都装进整图出一张，不能只让作者看其中一种
+        try: looks_ = {k: tried(d, figs[0], x) for k, x in show_k.items()}
+        except FigError as e: return no(f"几种画法要都能装进整图，作者才好比：{e}")
+        with tempfile.TemporaryDirectory(dir=out, prefix=".tmp_") as t:
+            for k, b in looks_.items(): q = Path(t) / "layout.svg"; q.write_bytes(b); p = out / f"整图_画法{k}.png"; render_png(q, p, 200); pics.append(p)
+    else:
+        for f in figs: p = out / (f"整图_{f.parent.name}.png" if len(figs) > 1 else "整图.png"); render_png(f, p, 200); pics.append(p)
     if show_ := [x for c in new for x in comps(d, r)[c]][:40]: sheet(out / "改过的组件.png", show_); pics.append(out / "改过的组件.png")
     if files != files_now(d): raise FigError("出图的时候文件又变了，等别的子代理停下再交付")
-    hb = heartbeat(); wait = {c: [f.parent.name for f in fs] for c, (fs, w) in wanted(d, r).items() if w}
+    hb = heartbeat()
     inside = {c: next((k for k, f in zip(ks, comps(d, r)[c]) if same(figs[0], c, f)), "占位") for c, ks in wait.items()}
     data = record(d, what.strip(), new, figure_changed=moved, same=same_ok if not new and not moved else "")
     return {"ok": True, **data, "pictures": [p.resolve().as_posix() for p in pics], "url": f"http://localhost:{hb['port'] if hb else 8792}/{fig}/", "hidden": hidden(d, r), "components": sorted(comps(d, r)),
-            "choices": [f"{c} 有 {'、'.join(ks)} 几种画法等你选，"  + (f"整图里放的是 {inside[c]}" if len(figs) == 1 else "几版整图各放了一种") for c, ks in wait.items()]}
+            "choices": [f"{c} 有 {'、'.join(ks)} 几种画法等你选，" + (f"审阅页的整图可以切换着看，先放的是 {inside[c]}" if len(figs) == 1 else "几版整图各放了一种") for c, ks in wait.items()] + ([f"画法 {'、'.join(more)} 没单独出图，在审阅页的整图上切换着看"] if more else []) + [f"你在第 {q} 轮说 {c} {v}，这次还没有动它" for c, q, v in ignored(d)]}

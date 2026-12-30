@@ -3,36 +3,49 @@ import base64, hashlib, http.client, json, os, re, shutil, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 from . import core, deliver, refs, render
-from .core import Conflict, EXAMPLES, HELPER, ROOT, FigError, all_figures, comp_round, current_round, dirs, figdir, load_state, main_file, now, read_json, rounds, status, write_json
+from .core import Conflict, EXAMPLES, HELPER, ROOT, FigError, all_figures, dirs, figdir, load_state, main_file, now, read_json, rounds, status, write_json
 from .render import heartbeat, inside, job_files, run_job
 
 PAGE = Path(__file__).resolve().parents[1] / "review" / "index.html"
 TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 MAX_BODY = 1_000_000
+SANDBOX = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox"  # 单独打开图文件时
 APP = "figure-workflow-helper"
 ME = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]  # 认出是不是同一个项目的助手，不外露路径
 
 
 # ---------- 数据 ----------
+def seen(d):
+    """给作者看的各轮目录：{轮次: 目录}。交付过就只到那一轮，而且看快照；没交付的改动不露出来。"""
+    p = deliver.published(d); return {r: deliver.kept_shot(d, r) or d / f"r{r}" for r in rounds(d) if not p or r <= p[0]} if p else {r: d / f"r{r}" for r in rounds(d)}
+
+
 def versions(d):
-    got = [(f"r{r}", f"第 {r} 版", d / f"r{r}" / "layout" / "layout.svg") for r in rounds(d)]
-    got = [v for v in got if v[2].is_file()]
-    for r in reversed(rounds(d)):
-        if got: break
-        got = [(f"r{r}{x.name}", f"方案 {x.name}", x / "layout.svg") for x in dirs(d / f"r{r}" / "draft") if (x / "layout.svg").is_file()]
+    at = seen(d); R = list(at); lay = {r: at[r] / "layout/layout.svg" for r in R}
+    got = [(f"r{r}", f"第 {r} 版", lay[r]) for r in R if lay[r].is_file()]; top = max((r for r in R if lay[r].is_file()), default=0)
+    r = next((r for r in reversed(R) if r > top and any((x / "layout.svg").is_file() for x in dirs(at[r] / "draft"))), None)
+    if not r: return got
+    drafts = [(f"r{r}{x.name}", f"第 {r} 轮方案 {x.name}" if top else f"方案 {x.name}", x / "layout.svg") for x in dirs(at[r] / "draft") if (x / "layout.svg").is_file()]
     # 作者选定构图以后只给看选定的，免得钉子落到没选的那版上
-    top = max((r for r in rounds(d) if (d / f"r{r}/layout/layout.svg").is_file()), default=0); r = next((r for r in reversed(rounds(d)) if r > top and any((x / "layout.svg").is_file() for x in dirs(d / f"r{r}" / "draft"))), None)
     picked = next((c.get("files", {}) for c in reversed(load_state(d).get("confirmations", [])) if c.get("kind") == "content"), {})
-    chosen = lambda L: [v for v in L if v[2].relative_to(d).as_posix() in picked] or L
-    if top and r: return got + chosen([(f"r{r}{x.name}", f"第 {r} 轮方案 {x.name}", x / "layout.svg") for x in dirs(d / f"r{r}" / "draft") if (x / "layout.svg").is_file()])  # 装配过又重新出了构图
-    return got if top else chosen(got)
+    return got + ([v for v in drafts if f"r{r}/draft/{v[2].parent.name}/layout.svg" in picked] or drafts)
+
+
+def shot(d):
+    """作者正在看的是哪一次交付，提交答案时要带回来核对。"""
+    p = deliver.published(d); return p[1].relative_to(d).as_posix() if p else ""
+
+
+def comp_seen(d):
+    """作者看到的组件是哪一轮的：(轮次, 目录)。"""
+    return next(((r, x) for r, x in reversed(seen(d).items()) if (x / "components").is_dir()), (None, None))
 
 
 def components(d):
     out = []; pic = lambda x: main_file(x) or (x / "preview.png" if (x / "preview.png").is_file() else None)
-    for c, cands in core.components(d):
+    for c, cands in core.components(d, comp_seen(d)[1]):
         cands = [a for a in cands if pic(a[1])]
         note = lambda x: n if isinstance(n := read_json(x / "notes.json"), dict) else {}
         if cands: out.append({"id": c.name, "name": note(c).get("name") or c.name, "ask": note(c).get("ask") or "",
@@ -41,15 +54,18 @@ def components(d):
 
 
 def review(d, example):
-    st, cr = load_state(d), comp_round(d); seen = []; fb = read_json(d / "feedback.json", [])
+    st, cr = load_state(d), comp_seen(d)[0]; stat = []; shown = max(seen(d), default=0); fb = read_json(d / "feedback.json", [])
 
-    def ref(p): s = p.stat(); seen.append((s.st_mtime_ns, s.st_size)); return p.relative_to(d).as_posix()
+    def ref(p): s = p.stat(); stat.append((s.st_mtime_ns, s.st_size)); return p.relative_to(d).as_posix()
+    def held(p):
+        try: return deliver.holds(p)
+        except (FigError, OSError): return {}
     try: card = (d / "content_card.md").read_text(encoding="utf-8-sig")
     except OSError: card = ""
-    data = {"id": d.name, "figure": st.get("title") or d.name, "example": example, "size": f"{st.get('width_mm', '?'):g} × {st.get('height_mm', '?'):g} mm" if "width_mm" in st else "", "round": current_round(d), "comp_round": cr,
-            "versions": [{"id": i, "label": l, "file": ref(p)} for i, l, p in versions(d)], "behind": deliver.behind(d), "last": deliver.last_change(d), "feedback": [f for f in fb if isinstance(f, dict)] if isinstance(fb, list) else [],
+    data = {"id": d.name, "figure": st.get("title") or d.name, "example": example, "size": f"{st.get('width_mm', '?'):g} × {st.get('height_mm', '?'):g} mm" if "width_mm" in st else "", "round": shown, "shot": shot(d), "comp_round": cr,
+            "versions": [{"id": i, "label": l, "file": ref(p), "holds": held(p) if deliver.home(p) == comp_seen(d)[1] else {}} for i, l, p in versions(d)], "behind": deliver.behind(d), "last": deliver.last_change(d), "feedback": [f for f in fb if isinstance(f, dict)] if isinstance(fb, list) else [],
             "components": [{**c, "cands": [{**a, "file": ref(a["file"])} for a in c["cands"]]} for c in components(d)], "card": card}
-    data["stamp"] = hashlib.sha256(json.dumps([{**data, "behind": ""}, seen], ensure_ascii=False).encode()).hexdigest()[:16]  # 不含作者自己的答案
+    data["stamp"] = hashlib.sha256(json.dumps([{**data, "behind": ""}, stat], ensure_ascii=False).encode()).hexdigest()[:16]  # 不含作者自己的答案
     data["answers"] = read_json(d / "answers" / f"r{cr}.json") if cr else None
     return data
 
@@ -60,19 +76,20 @@ def figure_list():
         try: v = versions(d); s = status(d.name)
         except Exception as e:  # 一张图的文件坏了，不连累别的图
             out.append({"id": d.name, "title": d.name, "example": ex, "error": str(e) if isinstance(e, FigError) else "这张图的文件读不出来"}); continue
-        out.append({"id": d.name, "title": s["title"], "example": ex, "round": s["round"], "step": s["step"], "open": s["open_feedback"], "final": bool(s["final"]), "thumb": v[-1][2].relative_to(d).as_posix() if v else None})
+        out.append({"id": d.name, "title": s["title"], "example": ex, "round": max(seen(d), default=0), "step": s["step"], "open": s["open_feedback"], "final": bool(s["final"]), "thumb": v[-1][2].relative_to(d).as_posix() if v else None})
     return out
 
 
 def save_answers(d, a):
-    cr = comp_round(d)
+    cr = comp_seen(d)[0]
     if not isinstance(a, dict) or type(a.get("round")) is not int or not isinstance(a.get("items"), list): raise ValueError("格式不对")
     if a["round"] != cr: raise ValueError("已经有新一轮，请刷新页面")
+    if a.get("shot", shot(d)) != shot(d): raise ValueError("图又更新过了，请刷新页面，看过新的再选")
     known, items = {c["id"]: c for c in components(d)}, []
     for x in a["items"]:
         c = known.get(x.get("id")) if isinstance(x, dict) and isinstance(x.get("id"), str) else None
         if not c or x.get("cand") not in [None, *(k["id"] for k in c["cands"])] or x.get("verdict") not in (None, "通过", "要改", "重画") or not isinstance(x.get("note", ""), str): raise ValueError("组件或答案不认识")
-        items.append({"id": c["id"], "name": c["name"], "cand": x.get("cand"), "verdict": x.get("verdict"), "note": x.get("note", "")})
+        items.append({"id": c["id"], "name": c["name"], "cand": x.get("cand"), "verdict": x.get("verdict"), "note": x.get("note", ""), "sha": {k["id"]: core.sha256(k["file"]) for k in c["cands"]}})
     p = d / "answers" / f"r{cr}.json"
     if not p.parent.resolve().is_relative_to(ROOT): raise ValueError("answers 指到了项目外面，没有保存")
     with core.lock(d / ".lock"):
@@ -134,8 +151,12 @@ class Handler(BaseHTTPRequestHandler):
                 return s.page()
             elif fig == "library" and rest == "api/refs": return s.reply(200, library())
             elif fig != "library" and rest == "api/review": return s.reply(200, review(d, d.parent == EXAMPLES))
+            elif fig != "library" and rest.startswith("api/figure/"):  # 整图换上几种画法看看，不改文件
+                f = safe_file(d, rest[11:]) if re.fullmatch(r"r\d+/(deliver/shown_\d+/)?(layout|draft/[^/]+)/layout\.svg", rest[11:]) else None  # 页面打开时看的是哪一份，就从哪一份换
+                if not f: return s.err(404, "图已经更新过了，请刷新页面")
+                return s.reply(200, deliver.tried(d, f, dict(parse_qsl(urlsplit(s.path).query))), TYPES[".svg"], Content_Security_Policy=SANDBOX)
             elif rest.startswith("file/") and (p := safe_file(d, rest[5:])):
-                return s.reply(200, p.read_bytes(), TYPES[p.suffix.lower()], Content_Security_Policy="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox")
+                return s.reply(200, p.read_bytes(), TYPES[p.suffix.lower()], Content_Security_Policy=SANDBOX)
         except FigError as e: return s.err(404, str(e))
         except OSError: return s.err(500, "文件正在改动，稍后再试")
         except Exception as e: return s.err(500, f"有文件的内容不对，读不了（{type(e).__name__}）")

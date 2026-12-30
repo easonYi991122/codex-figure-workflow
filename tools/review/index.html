@@ -85,7 +85,7 @@ div.zoomed div.view>*{margin:auto!important;flex:none;max-width:none}.native div
 <main>
 <p id="ui-behind" role="status" hidden></p><p id="ui-last" hidden></p><p id="ui-empty" hidden></p><div id="ui-list" hidden></div>
 <div id="ui-lib" hidden><label id="ui-drop"><input type="file" id="ui-file" accept="image/png,image/jpeg" multiple>把你喜欢的图拖到这里，或点一下选文件（PNG、JPG）。图存在你的电脑上，ChatGPT 学的时候会读它。</label><p id="ui-libmsg" role="status" hidden></p><div id="ui-refs"></div></div>
-<div class="card" id="ui-left" hidden><div class="bar"><div class="seg" id="ui-vers" role="group" aria-label="版本"></div><p id="ui-hint"></p><button class="b" id="ui-full">放大看</button></div><div class="view"><div id="ui-stage" oai-annotation-container></div></div></div>
+<div class="card" id="ui-left" hidden><div class="bar"><div class="seg" id="ui-vers" role="group" aria-label="版本"></div><p id="ui-hint"></p><button class="b" id="ui-full">放大看</button></div><div class="bar" id="ui-swap" hidden><span id="ui-swapname">画法</span><div class="seg" id="ui-kinds" role="group" aria-label="整图里换一种画法看"></div><p id="ui-swapsay" role="status"></p></div><div class="view"><div id="ui-stage" oai-annotation-container></div></div></div>
 <div class="card" id="ui-big" hidden><div class="bar"><h2 id="ui-bigname"></h2><div class="seg" id="ui-bigc" role="group" aria-label="画法"></div><div class="go" style="margin:0"><button class="b" id="ui-pick">选这种</button><button class="b" id="ui-prev">上一件</button><button class="b" id="ui-foll">下一件</button></div></div><div class="view"><img id="ui-bigimg" alt=""></div></div>
 <div class="card" id="ui-pfig" hidden><div class="bar"><h2>你的意见</h2><p id="ui-count"></p></div><ol id="ui-fb"></ol></div>
 <div class="card" id="ui-pcomp" hidden><div class="bar"><h2>逐件看</h2><p id="ui-prog"></p></div><div id="ui-nav" style="border-top:0;padding-top:0"></div>
@@ -113,10 +113,19 @@ function clean(text){const d=new DOMParser().parseFromString(text,'image/svg+xml
  // ChatGPT 打钉靠这两个标记认组件（外层要有 oai-annotation-container），少了就只认到整张图
  for(const e of s.children)if(e.localName=='g'&&e.id)e.setAttribute('oai-annotatable','组件 '+e.id);
  const g=document.importNode(s,true);for(const[k,v]of Object.entries({display:'block',position:'static',width:'100%',height:'auto',margin:'0'}))g.style.setProperty(k,v,'important');return g}
-let ver='';const mark=()=>history.replaceState(null,'','#'+tab+(tab=='fig'&&ver?'/'+ver:''));
+let ver='',W={},turn=0;const mark=()=>{const h=holds(),on={...h,...W},m={...h,...mine()},w=(Object.keys(W).length||Object.keys(h).some(c=>on[c]!=m[c])?Object.entries(on):[]).map(x=>x.map(encodeURIComponent).join('=')).join(',');history.replaceState(null,'','#'+tab+(tab=='fig'&&ver?'/'+ver+(w?'/'+w:''):''))};
+// 有几种画法的组件：holds 是整图里现在放的，W 是换着看的，mine 是在“组件”里点选的
+const holds=()=>D.versions.find(q=>q.id==ver)?.holds||{},cands=id=>D.components.find(c=>c.id==id)?.cands.map(a=>a.id)||[],mine=()=>Object.fromEntries(Object.keys(holds()).filter(c=>cands(c).includes(R[c]?.cand)).map(c=>[c,R[c].cand]));
+function kinds(say=''){const h=holds(),ids=Object.keys(h),on={...h,...W},all=[...new Set(ids.flatMap(cands))],nm=Object.fromEntries(D.components.map(c=>[c.id,c.name])),m=mine(),same=(a,b)=>ids.every(c=>a[c]==b[c]);$('swap').hidden=!ids.length;if(!ids.length)return;
+ const uni=k=>({...on,...Object.fromEntries(ids.filter(c=>cands(c).includes(k)).map(c=>[c,k]))}),btn=(t,w)=>{const b=el('button',{textContent:t,onclick:()=>figure(ver,w)});press(b,same(on,w));return b},names=k=>[...new Set(ids.map(c=>D.components.find(x=>x.id==c)).filter(Boolean).flatMap(c=>c.cands).filter(a=>a.id==k&&a.name).map(a=>a.name.split(' · ')[0]))],
+ L=all.map(k=>{const n=names(k);return btn(n.length==1&&n[0].length<=8?k+' '+n[0]:k,uni(k))});
+ if(Object.keys(m).length&&!all.some(k=>same(uni(k),{...h,...m})))L.push(btn('按我选的',{...h,...m}));$('kinds').replaceChildren(...L);$('swapsay').textContent=say||(all.some(k=>ids.every(c=>on[c]==k))?'':'现在是：'+ids.map(c=>`${nm[c].split(' · ')[0]} ${on[c]}`).join('，')+'。')+'这里只是换着看，选定在“组件”里选'}
 const pic=()=>$('stage').querySelector(':scope>svg'),find=id=>id?pic()?.querySelector('#'+CSS.escape(id)):null;
 function light(id,n){const s=pic();let g=find(id);while(g&&g.parentNode!=s)g=g.parentNode;$('stage').classList.toggle('dim',!!g);s?.querySelectorAll(':scope>g').forEach(x=>x.classList.toggle('hot',x==g));document.querySelectorAll('[data-n]').forEach(e=>e.classList.toggle('on',!!n&&e.dataset.n==n))}
-async function figure(v){ver=v;mark();const x=D.versions.find(q=>q.id==v),t=F[v]??=await(await fetch(url(x.file))).text();$('stage').replaceChildren(clean(t));[...$('vers').children].forEach(b=>press(b,b.dataset.id==v));pins();if(tab=='comp')light(D.components[cur].id);if(Z)zoom(Z.k)}
+async function figure(v,w){const me=++turn;ver=v;const h=holds();W=Object.fromEntries(Object.entries(w||mine()).filter(([c,k])=>h[c]&&h[c]!=k&&cands(c).includes(k)));let say='',t;const x=D.versions.find(q=>q.id==v),q=new URLSearchParams(W).toString();
+ const get=async(k,u)=>{if(F[k]==null){const r=await fetch(u);if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'读不出来');F[k]=await r.text()}return F[k]};
+ if(q)try{t=await get(v+'?'+q,url(x.file).replace(/^file/,'api/figure')+'?'+q)}catch(e){say='这几种画法没能换进整图：'+e.message+'。下面还是原来的'}
+ if(t==null){if(q&&me==turn)W={};t=await get(v,url(x.file)).catch(()=>null)}if(me!=turn)return;mark();kinds(say);$('stage').replaceChildren(t==null?el('p',{textContent:'这一版已经更新过了，请刷新页面。',style:'padding:40px;text-align:center'}):clean(t));[...$('vers').children].forEach(b=>press(b,b.dataset.id==v));pins();if(tab=='comp')light(D.components[cur].id);if(Z)zoom(Z.k)}
 // 意见在图上的位置（舞台内的像素）：组件在就跟着组件，否则用 mm 坐标，都没有就不放钉子
 function spot(f){const s=pic(),o=s.getBoundingClientRect(),g=find(f.comp);let p,m;
  if(g){const b=g.getBBox();p=new DOMPoint(b.x+b.width*(f.fx??.5),b.y+b.height*(f.fy??.5));m=g.getScreenCTM()}else if(f.mm){p=new DOMPoint(...f.mm);m=s.getScreenCTM()}else return null;
@@ -131,7 +140,7 @@ function list(){const n=s=>D.feedback.filter(f=>f.status==s).length,o=['open','d
 
 // ---------- 组件 ----------
 let queue=Promise.resolve(),tm,rev=0,edits=0,saved=0,drop=0;
-function save(sent){clearTimeout(tm);tm=0;drop=0;const at=++edits,b={round:D.comp_round,submitted:!!sent,items:D.components.map(c=>({id:c.id,cand:R[c.id]?.cand||null,verdict:R[c.id]?.v?N[R[c.id].v]:null,note:R[c.id]?.note||''}))};
+function save(sent){clearTimeout(tm);tm=0;drop=0;const at=++edits,b={round:D.comp_round,shot:D.shot,submitted:!!sent,items:D.components.map(c=>({id:c.id,cand:R[c.id]?.cand||null,verdict:R[c.id]?.v?N[R[c.id].v]:null,note:R[c.id]?.note||''}))};
  return queue=queue.then(async()=>{try{const r=await fetch('api/save',{method:'POST',body:JSON.stringify({...b,rev})}),a=await r.json();if(r.ok){rev=a.rev;saved=at}return r.ok?'':'没保存上：'+a.error}catch(_){return'没保存上：助手没在运行。请'+START+'再试。'}})}
 const auto=async()=>{const e=await save();if(e&&Z)full();  // 没存上的提示在放大时看不见
  $('msg').textContent=e||(D.answers?.submitted?'已保存。改过之后要重新提交。':'已保存')};
@@ -139,7 +148,7 @@ function nav(){const n=D.components.filter(c=>R[c.id]?.v).length;$('prog').textC
  $('nav').replaceChildren(...D.components.map((c,i)=>{const v=R[c.id]?.v,b=el('button',{onclick:()=>{$('msg').textContent='';comp(i)}},el('img',{src:url((c.cands.find(a=>a.id==R[c.id]?.cand)||c.cands[0]).file),alt:''}),el('b',{textContent:c.name}),el('span',{className:'tag '+(v=='ok'?'ok':v?'':'no'),textContent:v?N[v]:'没看'}));b.setAttribute('aria-current',i==cur);return b}))}
 const candName=(c,a)=>c.cands.length>1?a.id+(a.name?'　'+a.name:''):a.name||'这一版';
 function comp(i){cur=i;const c=D.components[i],r=R[c.id]??={};if(c.cands.length==1)r.cand=c.cands[0].id;$('name').textContent=c.name;$('q').textContent=c.ask;$('q').hidden=!c.ask;$('note').value=r.note||'';
- $('cands').replaceChildren(...c.cands.map(a=>{const t=candName(c,a),z=e=>{e.preventDefault();big(i,a.id)};return el('label',{},el('img',{src:url(a.file),alt:c.name+'，'+t,title:'点图放大',onclick:z}),el('button',{className:'big',type:'button',textContent:'放大',onclick:z}),el('span',{},el('input',{type:'radio',name:'cand',checked:r.cand==a.id,onchange:()=>{r.cand=a.id;nav();auto()}}),t))}));
+ $('cands').replaceChildren(...c.cands.map(a=>{const t=candName(c,a),z=e=>{e.preventDefault();big(i,a.id)};return el('label',{},el('img',{src:url(a.file),alt:c.name+'，'+t,title:'点图放大',onclick:z}),el('button',{className:'big',type:'button',textContent:'放大',onclick:z}),el('span',{},el('input',{type:'radio',name:'cand',checked:r.cand==a.id,onchange:()=>{r.cand=a.id;nav();auto();if(ver)figure(ver)}}),t))}));
  $('verdict').querySelectorAll('button').forEach(b=>press(b,b.dataset.v==r.v));light(c.id);nav()}
 $('verdict').onclick=e=>{const v=e.target.dataset.v;if(!v)return;const r=R[D.components[cur].id];if(v=='ok'&&!r.cand){$('msg').textContent='先在上面选一种画法。';return}r.v=r.v==v?null:v;$('verdict').querySelectorAll('button').forEach(b=>press(b,b.dataset.v==r.v));nav();auto()};
 $('note').oninput=()=>{edits++;drop=0;R[D.components[cur].id].note=$('note').value;clearTimeout(tm);tm=setTimeout(auto,500)};
@@ -158,7 +167,7 @@ function big(i,k){if(i!=cur)comp(i);const c=D.components[i],a=c.cands.find(x=>x.
  $('bigimg').onload=()=>{if(Z?.node==$('bigimg'))zoom(1)};$('bigimg').src=url(a.file);if(Z?.card!=$('big'))full($('big'),$('bigimg'))}
 $('full').onclick=()=>full($('left'),$('stage'));$('close').onclick=()=>full();
 $('zoom').onclick=e=>{const z=e.target.dataset.z;if(z)zoom(z=='0'?1:Z.k*(z>0?1.4:1/1.4))};
-$('pick').onclick=()=>{R[D.components[cur].id].cand=shown;comp(cur);big(cur,shown);auto()};
+$('pick').onclick=()=>{R[D.components[cur].id].cand=shown;comp(cur);big(cur,shown);auto();if(ver)figure(ver)};
 const step=n=>big((cur+n+D.components.length)%D.components.length);$('prev').onclick=()=>step(-1);$('foll').onclick=()=>step(1);
 for(const v of document.querySelectorAll('div.view')){
  v.addEventListener('wheel',e=>{if(!Z)return;e.preventDefault();zoom(Z.k*Math.exp(-Math.max(-240,Math.min(240,e.deltaY*(e.deltaMode?16:1)))*.002),e.clientX,e.clientY)},{passive:false});
@@ -190,7 +199,7 @@ function markdown(t){const L=t.replace(/<!--[^]*?-->/g,'').split(/\r?\n/),o=[],l
 const has=()=>({fig:D.versions.length,comp:D.components.length,card:D.card.replace(/<!--[^]*?-->/g,'').trim()});
 function show(t){if(Z)full();tab=t;document.body.dataset.tab=t;mark();const h=has();[...$('tabs').children].forEach(b=>{b.hidden=!h[b.dataset.t];press(b,b.dataset.t==t)});
  $('left').hidden=t=='card'||!h.fig;$('pfig').hidden=t!='fig';$('pcomp').hidden=t!='comp';$('pcard').hidden=t!='card';document.body.toggleAttribute('data-alone',!h.fig);
- $('hint').textContent=t=='fig'?'钉子跟着组件走，改完也留着':'亮着的是正在看的这一件';$('annot').hidden=!$('annot').dataset.ok||t!='fig';$('full').hidden=t!='fig';light(null);pins();if(t=='comp')comp(cur)}
+ $('hint').textContent=t=='fig'?'钉子跟着组件走，改完也留着':'亮着的是正在看的这一件';$('annot').hidden=!$('annot').dataset.ok||t!='fig';$('full').hidden=t!='fig';light(null);pins();if(t=='comp'){comp(cur);const l=D.versions.at(-1);if(ver)figure(l&&!Object.keys(holds()).length&&Object.keys(l.holds).length?l.id:ver)}}
 $('tabs').onclick=e=>e.target.dataset.t&&show(e.target.dataset.t);
 $('new').onclick=async()=>{await queue;if(edits!=saved&&!drop){const e=await save();if(e){drop=1;if(Z)full();if(tab!='comp')show('comp');$('msg').textContent=e+'。再点一次刷新，就放弃没存上的内容。';return}}history.replaceState(null,'','#'+tab);location.reload()};  // 去掉旧版号，刷新后看到的是最新一版
 // ChatGPT 桌面 App 的内置浏览器才有打钉接口；别处不显示这个按钮
@@ -201,10 +210,10 @@ async function home(){const L=await(await fetch('/api/list')).json();$('title').
 async function page(){const r=await fetch('api/review');D=await r.json();if(!r.ok){$('title').textContent='打不开';return empty(D.error)}
  $('title').textContent=D.figure;document.title=D.figure+' · 配图审阅';$('sub').textContent=[D.example?'示例':D.id,D.round?`第 ${D.round} 轮`:'',D.size].filter(Boolean).join(' · ');$('home').hidden=false;for(const k of['behind','last']){$(k).textContent=D[k]||'';$(k).hidden=!D[k]}
  rev=D.answers?.rev||0;for(const x of D.answers?.items||[])R[x.id]={cand:x.cand,v:Object.keys(N).find(k=>N[k]==x.verdict),note:x.note};if(D.answers?.submitted)$('msg').textContent='这一轮已提交过，可以改了再提交。';
- const poll=()=>setInterval(async()=>{try{const r=await fetch('api/review');if(r.ok&&(await r.json()).stamp!=D.stamp)$('new').hidden=false}catch(_){}},5000);
+ const poll=()=>setInterval(async()=>{try{const r=await fetch('api/review');if(!r.ok)return;const d=await r.json();$('behind').textContent=d.behind||'';$('behind').hidden=!d.behind;if(d.stamp!=D.stamp)$('new').hidden=false}catch(_){}},5000);
  const h=has(),first=Object.keys(h).find(k=>h[k]);if(!first){poll();return empty('这张图还没有可看的内容。')}
  $('vers').replaceChildren(...D.versions.map(v=>{const b=el('button',{textContent:v.label,onclick:()=>figure(v.id)});b.dataset.id=v.id;return b}));list();$('md').innerHTML=markdown(D.card);
- $('tabs').hidden=false;const[t,v]=location.hash.slice(1).split('/');show(h[t]?t:first);if(h.fig)await figure((D.versions.find(x=>x.id==v)||D.versions.at(-1)).id);new ResizeObserver(pins).observe($('stage'));poll()}
+ $('tabs').hidden=false;const[t,v,w]=location.hash.slice(1).split('/'),x=D.versions.find(x=>x.id==v);show(h[t]?t:first);if(h.fig)await figure((x||D.versions.at(-1)).id,x&&w?Object.fromEntries(w.split(',').map(p=>p.split('=').map(decodeURIComponent))):null);new ResizeObserver(pins).observe($('stage'));poll()}
 // ---------- 参考库 ----------
 const K={style:'风格',structure:'结构',data:'数据',layout:'版式'},BY={user:'你给的',search:'找来的',bundled:'自带'},P={like:'值得学',part:'只学一部分',no:'不要'};
 async function library(){const r=await fetch('api/refs'),L=await r.json();if(!r.ok){$('title').textContent='打不开';return empty(L.error)}
