@@ -21,6 +21,7 @@ class Conflict(ValueError): pass  # 别处刚改过，页面上的是旧的
 
 # ---------- 小工具 ----------
 def now(): return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+def when(t): return datetime.datetime.fromisoformat(t)
 def sha256(p): return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
@@ -219,6 +220,9 @@ def feedback_set(fig, n, status, reply=None):
     d = writable(fig); fb = need_json(d / "feedback.json")
     r = next((f for f in fb if f["n"] == n), None)
     if not r: raise FigError(f"没有第 {n} 条意见")
+    if status == "done" and current_round(d):
+        from .deliver import undelivered
+        if why := undelivered(d, r.get("at"), r.get("comp")): raise FigError(f"第 {n} 条先不能记成已改：{why}")
     if status != "open" and not (reply or r.get("reply") or "").strip(): raise FigError("要用 --reply 写明怎么改的，或为什么不改")
     r["status"] = status
     if reply is not None: r["reply"] = reply
@@ -253,11 +257,20 @@ def confirm(fig, kind, words, files, by="author"):
     if kind == "content":
         text = lambda p: p.read_text(encoding="utf-8-sig", errors="replace").split() if p.is_file() else []
         if text(d / "content_card.md") in ([], text(TEMPLATE)): raise FigError("内容卡还是空模板，先写好再请作者确认")
+    from .deliver import undelivered
+    if why := undelivered(d): raise FigError(f"作者看到的可能不是这一版，先不能记确认：{why}")
     if kind == "components": one_choice(d, got)
+    if kind == "final" and (why := unlike(d)): raise FigError("整图和组件还不一致，先不能定稿：" + "；".join(why))
     if kind == "final": got |= {f: sha256(d / f) for f in ("content_card.md", "science/verdict.json") if (d / f).is_file()}  # 内容或科学要求再变，定稿确认也作废
     st = load_state(d); c = {"kind": kind, "by": by, "at": now(), "words": words, "files": got, "feedback": settled(fb)}
     st.setdefault("confirmations", []).append(c); write_json(d / "state.json", st)
     return c
+
+
+def unlike(d):
+    from .deliver import problems
+    try: return problems(d)
+    except FigError as e: return [str(e)]
 
 
 def page_says(d):
@@ -341,12 +354,20 @@ def gate(fig, step):
         if v.get("must_fix") or any(level(i) == "must_fix" for i in v.get("issues") or []): return miss.append(f"{name} 里还有必须改的（must_fix）")
         if hashed and (not sha or v.get("svg_sha256") != sha): miss.append(f"{name} 查的不是现在的 layout.svg，要重查")
 
+    if step in (3, 6, 9, 10) and r:  # 请作者看之前，两边都要更新好
+        from .deliver import comps, undelivered
+        if step == 6 and not comps(d, r): miss.append(f"第 {r} 轮还没有组件")
+        if why := undelivered(d): miss.append(why)
     if step >= 2: verdict(d / "science" / "verdict.json", "GO", False)
-    if step >= 4: miss += confirm_missing(d, "content")
+    if step >= 4:
+        from .deliver import figures
+        miss += confirm_missing(d, "content"); two = [f.parent.name for f in figures(d, r)] if r else []
+        if len(two) > 1 and not miss: miss.append(f"第 {r} 轮有几版整图等作者选：{'、'.join(two)}。选定后重新记 content 确认")
     if step >= 7: miss += confirm_missing(d, "components")
     if step >= 8:
         if not sha: miss.append(f"缺 {svg.relative_to(d).as_posix()}" if r else "还没有任何一轮（r1/）")
         need = limits(d)
+        if sha: miss += unlike(d)
         if sha: miss += canvas_wrong(d, svg)
         for n, key, low, word in (("measure.json", "min_pt", need[1], "最小字号"), ("gaps.json", "min_mm", need[0], "最小间距")) if sha else ():
             q = read_json(rd / "layout" / "qa" / n); name = f"r{r}/layout/qa/{n}"

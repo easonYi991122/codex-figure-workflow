@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """配图工具。用法：python tools/fig.py <命令>，每个命令都有 --help；加 --json 输出给机器读。"""
-import argparse, importlib, json, os, sys, tempfile
+import argparse, importlib, json, os, re, sys, tempfile
 from pathlib import Path
 
 if sys.version_info < (3, 10): sys.exit("需要 Python 3.10 或更新，现在是 " + sys.version.split()[0])
@@ -124,6 +124,27 @@ def cmd_gate(a):
     return {"ok": not m, "step": a.step, "missing": m}, f"可以开始第 {a.step} 步" if not m else f"还不能开始第 {a.step} 步：\n" + "\n".join("- " + x for x in m), 1 if m else 0
 
 
+def cmd_round(a):
+    from figlib.deliver import new_round
+    new, fr, cr = new_round(a.figure, a.draft)
+    return {"ok": True, "dir": core.show(new)}, f"开了新一轮：{core.show(new)}/，" + "、".join([*([f"带来第 {fr} 轮的整图"] if fr else []), *([f"第 {cr} 轮的全部组件"] if cr else ["还没有组件"])]) + ("。让 layout 在它的 draft/ 里出 2–3 案" if a.draft else "。只改要改的，改完运行 place 和 deliver"), 0
+
+
+def cmd_place(a):
+    from figlib.deliver import place
+    f, done, kept, gone = place(a.figure, a.ids, a.into, a.words)
+    return {"ok": True, "file": core.show(f), "placed": done, "kept": kept, "replaced_text": gone}, (f"放进整图了：{'、'.join(done)}（{core.show(f)}）" if done else "整图里已经是这些组件，没有改动") + (f"\n留在原处的标签：{'、'.join(kept)}。不要的自己删" if kept else "") + (f"\n随占位一起换掉的文字：{'、'.join(gone)}。要保留的标签画到这一组外面" if gone else ""), 0
+
+
+def cmd_deliver(a):
+    from figlib.deliver import deliver
+    r = deliver(a.figure, a.what, a.drop or (), a.same); seen = "\n\n（不用贴）作者在审阅页看不到这些图。要给作者看的，放进 components/ 或整图：" + "、".join(r["hidden"][:5]) + (f" 等 {len(r['hidden'])} 张" if len(r["hidden"]) > 5 else "") if r["hidden"] else ""
+    if not r["ok"]: return r, "还没改完，先别告诉作者改好了：\n" + "\n".join("- " + m for m in r["missing"]) + seen, 1
+    ch = [*(["整图"] if r["figure_changed"] else []), *r["changed"]]; path = lambda p: f"<{p}>" if re.search(r"[\s()]", p) else p
+    return r, "\n".join([f"第 {r['round']} 轮两边一致，可以给作者看。把下面这段连图一起贴进会话：", "", f"**第 {r['round']} 轮：{r['what']}**", *(f"![{os.path.splitext(os.path.basename(p))[0]}]({path(p)})" for p in r["pictures"]),
+                         f"改过的：{'、'.join(ch)}" if ch else f"这次没有改图：{r['same']}", *r["choices"], f"整图：{r['url']}#fig", *([f"组件：{r['url']}#comp"] if r["components"] else ["组件：还没开始画"])]) + seen, 0
+
+
 def cmd_freeze(a):
     out = core.show(core.freeze(a.figure))
     return {"ok": True, "dir": out}, f"定稿了：{out}/", 0
@@ -171,6 +192,9 @@ def parser():
     cmd("list", cmd_lesson, "列出经验", ("--figure", {}), ("--active", dict(action="store_true", help="只列作者同意的")), to=ls)
     cmd("confirm", cmd_confirm, "记下作者的确认", fig, ("kind", dict(choices=tuple(core.KINDS))), ("--words", dict(required=True, help="作者原话")), ("--files", dict(nargs="+", required=True)), ("--by", dict(choices=("author", "test"), default="author")))
     cmd("gate", cmd_gate, "能不能开始这一步", fig, ("step", dict(type=int)))
+    cmd("round", cmd_round, "开新一轮：把整图和全部组件原样带过来", fig, ("--draft", dict(action="store_true", help="重新出构图：只带组件，不带整图")))
+    cmd("place", cmd_place, "把改过的组件放回整图原来的位置", fig, ("ids", dict(nargs="*", help="组件 id，有几种画法就写 cloud=B；不写就是全部对不上的")), ("--in", dict(dest="into", help="本轮有几版构图时，放进哪一版")), ("--words", dict(help="作者在会话里选了或改选这种画法的原话，和 cloud=B 一起用")))
+    cmd("deliver", cmd_deliver, "交付：核对组件和整图一致，出图，给出要贴进会话的内容", fig, ("--what", dict(required=True, help="这一轮改了什么")), ("--drop", dict(action="append", help='作者不要的组件：组件id="作者原话"，可重复')), ("--same", dict(help="图没有改动时写明原因")))
     cmd("freeze", cmd_freeze, "定稿", fig)
     cmd("demo", cmd_demo, "复制一份示例图来练习")
     cmd("status", cmd_status, "到哪一步、缺什么", fig)

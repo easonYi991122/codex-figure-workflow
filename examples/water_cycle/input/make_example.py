@@ -3,7 +3,7 @@
 import re, shutil, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(HERE.parents[1] / "tools")); sys.dont_write_bytecode = True
-from figlib import core
+from figlib import core, deliver
 from figlib.check import check
 
 
@@ -53,7 +53,8 @@ def component(svg, i, box):
     for m in re.finditer(r"<g\b|</g>", svg[a:]):
         depth += 1 if m[0] == "<g" else -1
         if not depth: p = a + m.end(); break
-    g = re.sub(r"<text.*?</text>", "", svg[a:p]); x, y, w, h = box
+    g = re.sub(r"<text.*?</text>", "", svg[a:p]); g = re.sub(r"<g [^>]*></g>", "", g); x, y, w, h = box
+    used = [m[0] for m in re.finditer(r"<(radialGradient|linearGradient|marker) id=\"(\w+)\".*?</\1>", defs, re.S) if f"#{m[2]})" in g]; defs = "<defs>" + "\n".join(used) + "</defs>" if used else ""
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w}mm" height="{h}mm">\n{defs}\n{g}\n</svg>\n'
 
 
@@ -104,6 +105,8 @@ def main():
         d = f"r2/components/{i}"; core.write_json(HERE / d / "notes.json", {"name": name, "ask": ask})
         if i != "cloud": w(f"{d}/component.svg", component(v2, i, box)); continue
         for k, s, n in (("A", v2, "柔和立体"), ("B", flat, "平涂")): w(f"{d}/{k}/component.svg", component(s, i, box)); core.write_json(HERE / d / k / "notes.json", {"name": n})
+    new = {i: HERE / "r2/components" / i / ("A/component.svg" if i == "cloud" else "component.svg") for i in COMPS}; deliver.fill(HERE / "r2/layout/layout.svg", new, {})
+    deliver.record(HERE, "云放大 1.4 倍并移到山的正上方，雨改成从云底落下，海换成浅一档的蓝", ["cloud", "sea"], figure_changed=True, same="")
     core.write_json(HERE / "state.json", {"figure": "water_cycle", "title": "水循环示例图", "width_mm": 180, "height_mm": 104, "min_mm": .8, "min_pt": 7, "confirmations": [
         said("content", "内容和构图可以，就按这个画。", ["content_card.md", "r1/draft/A/layout.svg"]), said("components", "组件都可以，云用 A。", ["r2/components/cloud/A/component.svg"] + [f"r2/components/{i}/component.svg" for i in COMPS if i != "cloud"])]})
     core.write_json(HERE / "feedback.json", [{"n": n, "round": r, "comp": c, "fx": x, "fy": y, "mm": None, "text": t, "status": s, "reply": a, "at": core.now()} for n, (r, c, x, y, t, s, a) in enumerate(FEEDBACK, 1)])

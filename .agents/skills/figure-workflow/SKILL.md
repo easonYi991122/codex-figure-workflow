@@ -25,4 +25,4 @@ description: 科研配图工作流。用户说“开始配置”“帮我部署�
 读 `workflow/learning.md`，先 `python tools/fig.py ref list` 看有哪些、各选了什么、有没有刚放进来还没登记的。
 
 ## 收到打钉意见
-逐条复述原话和对应组件，用 `fig.py feedback add` 记下，再改。改完每条都要 `feedback set`。
+逐条复述原话和对应组件，用 `fig.py feedback add` 记下，再改。改完先按 `AGENTS.md` 的“每次改动都要交付”做：组件和整图两边同一轮更新，`fig.py deliver` 通过，把图贴进会话。然后每条 `feedback set`。

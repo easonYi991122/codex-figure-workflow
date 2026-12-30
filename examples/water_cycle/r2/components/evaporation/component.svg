@@ -1,12 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="124 29 28 26" width="28mm" height="26mm">
-<defs><radialGradient id="gs" cx=".38" cy=".35" r=".75"><stop offset="0" stop-color="#ffe9a3"/><stop offset=".6" stop-color="#f8c24a"/><stop offset="1" stop-color="#e79a26"/></radialGradient>
-<linearGradient id="gc" gradientUnits="userSpaceOnUse" x1="0" y1="-15" x2="0" y2="9"><stop offset="0" stop-color="#f7fafc"/><stop offset=".55" stop-color="#d5e0ea"/><stop offset="1" stop-color="#a3b7c8"/></linearGradient>
-<linearGradient id="gw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd0e6"/><stop offset="1" stop-color="#4fa3c7"/></linearGradient>
-<linearGradient id="gt" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#a9deee"/><stop offset="1" stop-color="#d3f0f6"/></linearGradient>
-<linearGradient id="gl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9d3a0"/><stop offset="1" stop-color="#93b97e"/></linearGradient>
-<linearGradient id="gm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b8bfc6"/><stop offset="1" stop-color="#8f9aa0"/></linearGradient>
-<linearGradient id="gd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#858f98"/><stop offset="1" stop-color="#5f6c72"/></linearGradient>
-<marker id="mo" viewBox="0 0 6 6" refX="3.4" refY="3" markerWidth="4.2" markerHeight="4.2" orient="auto"><path d="M0 0L6 3L0 6L1.4 3Z" fill="#d9722e"/></marker>
-<marker id="mb" viewBox="0 0 6 6" refX="3.4" refY="3" markerWidth="4.2" markerHeight="4.2" orient="auto"><path d="M0 0L6 3L0 6L1.4 3Z" fill="#23627f"/></marker></defs>
-<g id="evaporation"><g id="evaporation_arrows" data-gap="link"><path d="M130 53C126 46 134 42 129 34" fill="none" stroke="#d9722e" stroke-width="1.1" stroke-linecap="round" marker-end="url(#mo)"/><path d="M139 53C135 46 143 42 138 34" fill="none" stroke="#d9722e" stroke-width="1.1" stroke-linecap="round" marker-end="url(#mo)"/><path d="M148 53C144 46 152 42 147 34" fill="none" stroke="#d9722e" stroke-width="1.1" stroke-linecap="round" marker-end="url(#mo)"/></g><g id="evaporation_label" data-gap="item"></g></g>
+<defs><marker id="mo" viewBox="0 0 6 6" refX="3.4" refY="3" markerWidth="4.2" markerHeight="4.2" orient="auto"><path d="M0 0L6 3L0 6L1.4 3Z" fill="#d9722e"/></marker></defs>
+<g id="evaporation"><g id="evaporation_arrows" data-gap="link"><path d="M130 53C126 46 134 42 129 34" fill="none" stroke="#d9722e" stroke-width="1.1" stroke-linecap="round" marker-end="url(#mo)"/><path d="M139 53C135 46 143 42 138 34" fill="none" stroke="#d9722e" stroke-width="1.1" stroke-linecap="round" marker-end="url(#mo)"/><path d="M148 53C144 46 152 42 147 34" fill="none" stroke="#d9722e" stroke-width="1.1" stroke-linecap="round" marker-end="url(#mo)"/></g></g>
 </svg>

@@ -9,7 +9,7 @@
   {
    "kind": "content",
    "by": "author",
-   "at": "2026-12-29T03:49:32-05:00",
+   "at": "2026-12-30T07:50:54-05:00",
    "words": "（虚构示例）内容和构图可以，就按这个画。",
    "files": {
     "content_card.md": "c7224d0242543feefa254214c10b3bc948cd43a61aeb6675b8cd1ded41369c53",
@@ -19,15 +19,15 @@
   {
    "kind": "components",
    "by": "author",
-   "at": "2026-12-29T03:49:32-05:00",
+   "at": "2026-12-30T07:50:54-05:00",
    "words": "（虚构示例）组件都可以，云用 A。",
    "files": {
-    "r2/components/cloud/A/component.svg": "58aa37c144a1dca61b92db56fedae5565323862914fad0b369adaab82218a820",
-    "r2/components/mountain/component.svg": "decd0d126d7cb5bc593dfb02ec56f13a6012f558e626f64adb7a96f206d7a6d0",
-    "r2/components/sea/component.svg": "727ad3ebab76ba071e871e0d2af9f24db85fd2385700d762f490bcba655641cd",
-    "r2/components/sun/component.svg": "eb227c9c704f0d237e1b08042f549f5bdee6695c41af97c1f484f0b169ccc731",
-    "r2/components/evaporation/component.svg": "0153826e5624d7636c00a224ff261c8f7b311ee7c705fa793d5019e0b922f3e6",
-    "r2/components/groundwater/component.svg": "edd7db4f4481800b39a2fb07a964d175aeb88a421d0bbca958a2421795c3485e"
+    "r2/components/cloud/A/component.svg": "e34240ebe2cf369c53a500f9ee2169735c09c699312645400ffe856faeaaaee0",
+    "r2/components/mountain/component.svg": "30bc8f175dd963ba1b157a32adcac9bc977593d183a6a0b858d7667eb0bae2f1",
+    "r2/components/sea/component.svg": "aecc91ebe0218e9370b27bb9c66294b3ebf6d4158a11c92e7b25f93d24a8c9c9",
+    "r2/components/sun/component.svg": "41530039a9f4cdc26eac8cf69849f0385828c7b44e8796fc578c366961e8c727",
+    "r2/components/evaporation/component.svg": "53c04f0e5b7026b85f67711b043ed981239155296a174832f3f17356c16da523",
+    "r2/components/groundwater/component.svg": "4be8bd372b13a01adad315580b8929c9f14c4d205049da797ad0a190e94b6e36"
    }
   }
  ]

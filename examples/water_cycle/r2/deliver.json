@@ -1,0 +1,35 @@
+{
+ "round": 2,
+ "at": "2026-12-30T07:50:54-05:00",
+ "shown": {
+  "cloud": {
+   "A": "2026-12-30T07:50:54-05:00",
+   "B": "2026-12-30T07:50:54-05:00"
+  }
+ },
+ "files": {
+  "layout/layout.svg": "936b28feac3ec08b88bfca13a8cbb59fc18059873890f6318be06f0663d52def",
+  "components/cloud/A/component.svg": "e34240ebe2cf369c53a500f9ee2169735c09c699312645400ffe856faeaaaee0",
+  "components/cloud/B/component.svg": "5a1a7831c65a0d41b57177bac7cf775c2e56f841dc9b35d09b33729fa9338acc",
+  "components/evaporation/component.svg": "53c04f0e5b7026b85f67711b043ed981239155296a174832f3f17356c16da523",
+  "components/groundwater/component.svg": "4be8bd372b13a01adad315580b8929c9f14c4d205049da797ad0a190e94b6e36",
+  "components/mountain/component.svg": "30bc8f175dd963ba1b157a32adcac9bc977593d183a6a0b858d7667eb0bae2f1",
+  "components/sea/component.svg": "aecc91ebe0218e9370b27bb9c66294b3ebf6d4158a11c92e7b25f93d24a8c9c9",
+  "components/sun/component.svg": "41530039a9f4cdc26eac8cf69849f0385828c7b44e8796fc578c366961e8c727"
+ },
+ "what": "云放大 1.4 倍并移到山的正上方，雨改成从云底落下，海换成浅一档的蓝",
+ "changed": [
+  "cloud",
+  "sea"
+ ],
+ "round_what": [
+  "云放大 1.4 倍并移到山的正上方，雨改成从云底落下，海换成浅一档的蓝"
+ ],
+ "round_changed": [
+  "cloud",
+  "sea"
+ ],
+ "dropped": {},
+ "figure_changed": true,
+ "same": ""
+}

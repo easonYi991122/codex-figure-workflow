@@ -32,14 +32,14 @@ ol{list-style:none;margin:0;padding:0}
 #ui-fb b{font-weight:500}#ui-fb p{grid-column:2/4;margin:0;color:var(--mut);font-size:14px}
 span.tag{font-size:13px;font-weight:600;color:var(--open);white-space:nowrap}#ui-fb .wont i{background:var(--bg);color:var(--mut)}.wont span.tag{color:var(--mut)}.done span.tag,span.tag.ok{color:var(--done)}span.tag.no{color:var(--mut);font-weight:400}
 button.b{min-height:40px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600}button.b.p{background:var(--sel);border-color:var(--sel);color:var(--on)}button.b:disabled{opacity:.45;cursor:default}
-#ui-nav{border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:12px 16px 16px}
-#ui-nav button{display:grid;grid-template-columns:44px 1fr;gap:0 10px;align-items:center;text-align:left;padding:6px;border:1px solid var(--line);border-radius:10px;background:none}
-#ui-nav button[aria-current=true]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel)}#ui-nav img{grid-row:1/3;width:44px;height:44px;object-fit:contain;background:#fff;border-radius:6px;padding:3px}
+#ui-nav{border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:8px;padding:12px 16px 16px}
+#ui-nav button{display:grid;grid-template-columns:68px 1fr;gap:0 10px;align-items:center;text-align:left;padding:6px;border:1px solid var(--line);border-radius:10px;background:none}
+#ui-nav button[aria-current=true]{border-color:var(--sel);box-shadow:inset 0 0 0 1px var(--sel)}#ui-nav img{grid-row:1/3;width:68px;height:60px;object-fit:contain;background:#fff;border-radius:6px;padding:3px}
 #ui-nav b{font-weight:600;font-size:14px;line-height:1.3}#ui-nav span.tag{font-size:12.5px;line-height:1.3}
 div.body{padding:14px 20px 18px}p.q{margin:2px 0 12px;color:var(--mut)}
 #ui-cands{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
-#ui-cands label{display:block;border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer}#ui-cands label:has(:checked){border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
-#ui-cands img{display:block;width:100%;height:clamp(170px,30vh,340px);object-fit:contain;background:#fff;padding:16px}#ui-cands span{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-weight:600}
+#ui-cands label{position:relative;display:block;border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer}#ui-cands label:has(:checked){border-color:var(--sel);box-shadow:0 0 0 1px var(--sel)}
+#ui-cands img{display:block;width:100%;height:clamp(260px,46vh,560px);object-fit:contain;background:#fff;padding:12px;cursor:zoom-in}#ui-cands span{display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-weight:600}
 input[type=radio]{width:17px;height:17px;margin:0;accent-color:var(--sel)}
 #ui-verdict{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 10px}
 #ui-verdict button{min-height:48px;border-radius:12px;border:1px solid var(--line);background:none;font-weight:600}
@@ -57,6 +57,7 @@ header a{color:var(--mut);font-size:14px;text-decoration:none}header a:hover{col
 #ui-md code{font:13.5px/1.5 Consolas,Menlo,monospace;background:var(--bg);border-radius:5px;padding:1px 5px}#ui-md pre{background:var(--bg);border-radius:10px;padding:12px 14px;overflow:auto}#ui-md pre code{padding:0}#ui-md a{color:inherit}
 #ui-md div.t{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:12px}#ui-md table{border-collapse:collapse;width:100%;font-size:14.5px;overflow-wrap:normal}
 #ui-md th,#ui-md td{text-align:left;vertical-align:top;padding:9px 14px;border-top:1px solid var(--line);min-width:84px}#ui-md thead th{border-top:0;background:var(--bg);font-weight:600;font-size:13.5px;color:var(--mut);white-space:nowrap}#ui-md tr:empty,#ui-md thead:not(:has(th:not(:empty))){display:none}
+#ui-behind,#ui-last{grid-column:1/-1;margin:0;font-size:14px;color:var(--mut)}#ui-behind{padding:10px 16px;border-radius:10px;background:var(--openbg);color:var(--open);font-weight:600}
 #ui-list{grid-column:1/-1;display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}body[data-tab=list] main{grid-template-columns:minmax(0,1fr)}
 #ui-list a{display:block;color:inherit;text-decoration:none;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}#ui-list a:hover{border-color:var(--sel)}
 #ui-list img,#ui-list i{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#fff;padding:12px;border-bottom:1px solid var(--line)}#ui-list i{display:grid;place-items:center;font-style:normal;color:#5b676c}
@@ -67,18 +68,25 @@ header a{color:var(--mut);font-size:14px;text-decoration:none}header a:hover{col
 #ui-refs article>div{padding:12px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}#ui-refs p{margin:0;font-size:14px;color:var(--mut);overflow-wrap:anywhere}#ui-refs b{font-weight:650}#ui-refs a{color:inherit}
 #ui-refs div.seg{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr)}#ui-refs div.seg button{padding:0 6px}#ui-refs textarea{min-height:44px;font-size:14px}
 @media(max-width:900px){main,body[data-tab] main{grid-template-columns:minmax(0,1fr);padding:14px 14px 32px}header{padding:12px 14px}#ui-nav{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}body[data-tab=comp] #ui-left{display:none}#ui-stage{margin:0 10px 10px}.sp{display:none}#ui-md{padding:4px 16px 20px}#ui-md td,#ui-md th{min-width:104px;padding:9px 12px}#ui-md td:first-child,#ui-md th:first-child{min-width:0}div.seg button{padding:0 13px}}
+/* 放大看：页头留着，主区只剩正在看的那一张 */
+button.big{position:absolute;top:10px;right:10px;min-height:34px;padding:0 13px;border-radius:9px;border:1px solid #0002;background:#fffffff0;color:#1a2124;font-size:14px;font-weight:600;box-shadow:0 1px 4px #0003}
+body.full{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}body.full main{display:flex;align-items:stretch;flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:12px}body.full main>:not(.zoomed){display:none!important}
+div.zoomed{flex:1;display:flex;flex-direction:column;min-height:0}div.zoomed div.view{flex:1;min-height:0;overflow:auto;display:flex;padding:12px;background:var(--bg);cursor:grab;overscroll-behavior:contain}div.zoomed div.view.drag{cursor:grabbing;user-select:none}
+div.zoomed div.view>*{margin:auto!important;flex:none;max-width:none}.native div.zoomed div.view{cursor:auto}#ui-bigimg{display:block;background:#fff;border-radius:8px}#ui-zoom button{min-width:44px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body data-tab="list">
 <header><h1><span id="ui-title">载入中</span><small id="ui-sub"></small></h1><div class="sp"></div>
 <a href="/library/" id="ui-tolib">参考库</a>
 <a href="/" id="ui-home" hidden>所有图</a>
 <div class="seg" id="ui-tabs" role="group" aria-label="看什么" hidden><button data-t="fig">整图</button><button data-t="comp">组件</button><button data-t="card">内容卡</button></div>
+<div class="seg" id="ui-zoom" role="group" aria-label="缩放" hidden><button data-z="-1" aria-label="缩小">−</button><button data-z="0" title="回到整张可见">100%</button><button data-z="1" aria-label="放大">＋</button></div><button class="b" id="ui-close" hidden>退出放大</button>
 <button class="b p" id="ui-annot" hidden>在图上打钉</button></header>
 <button class="b p" id="ui-new" hidden>有新版本，点此刷新</button>
 <main>
-<p id="ui-empty" hidden></p><div id="ui-list" hidden></div>
+<p id="ui-behind" role="status" hidden></p><p id="ui-last" hidden></p><p id="ui-empty" hidden></p><div id="ui-list" hidden></div>
 <div id="ui-lib" hidden><label id="ui-drop"><input type="file" id="ui-file" accept="image/png,image/jpeg" multiple>把你喜欢的图拖到这里，或点一下选文件（PNG、JPG）。图存在你的电脑上，ChatGPT 学的时候会读它。</label><p id="ui-libmsg" role="status" hidden></p><div id="ui-refs"></div></div>
-<div class="card" id="ui-left" hidden><div class="bar"><div class="seg" id="ui-vers" role="group" aria-label="版本"></div><p id="ui-hint"></p></div><div id="ui-stage" oai-annotation-container></div></div>
+<div class="card" id="ui-left" hidden><div class="bar"><div class="seg" id="ui-vers" role="group" aria-label="版本"></div><p id="ui-hint"></p><button class="b" id="ui-full">放大看</button></div><div class="view"><div id="ui-stage" oai-annotation-container></div></div></div>
+<div class="card" id="ui-big" hidden><div class="bar"><h2 id="ui-bigname"></h2><div class="seg" id="ui-bigc" role="group" aria-label="画法"></div><div class="go" style="margin:0"><button class="b" id="ui-pick">选这种</button><button class="b" id="ui-prev">上一件</button><button class="b" id="ui-foll">下一件</button></div></div><div class="view"><img id="ui-bigimg" alt=""></div></div>
 <div class="card" id="ui-pfig" hidden><div class="bar"><h2>你的意见</h2><p id="ui-count"></p></div><ol id="ui-fb"></ol></div>
 <div class="card" id="ui-pcomp" hidden><div class="bar"><h2>逐件看</h2><p id="ui-prog"></p></div><div id="ui-nav" style="border-top:0;padding-top:0"></div>
 <div class="body" style="border-top:1px solid var(--line)"><h2 id="ui-name"></h2><p class="q" id="ui-q"></p><div id="ui-cands"></div>
@@ -108,7 +116,7 @@ function clean(text){const d=new DOMParser().parseFromString(text,'image/svg+xml
 let ver='';const mark=()=>history.replaceState(null,'','#'+tab+(tab=='fig'&&ver?'/'+ver:''));
 const pic=()=>$('stage').querySelector(':scope>svg'),find=id=>id?pic()?.querySelector('#'+CSS.escape(id)):null;
 function light(id,n){const s=pic();let g=find(id);while(g&&g.parentNode!=s)g=g.parentNode;$('stage').classList.toggle('dim',!!g);s?.querySelectorAll(':scope>g').forEach(x=>x.classList.toggle('hot',x==g));document.querySelectorAll('[data-n]').forEach(e=>e.classList.toggle('on',!!n&&e.dataset.n==n))}
-async function figure(v){ver=v;mark();const x=D.versions.find(q=>q.id==v),t=F[v]??=await(await fetch(url(x.file))).text();$('stage').replaceChildren(clean(t));[...$('vers').children].forEach(b=>press(b,b.dataset.id==v));pins();if(tab=='comp')light(D.components[cur].id)}
+async function figure(v){ver=v;mark();const x=D.versions.find(q=>q.id==v),t=F[v]??=await(await fetch(url(x.file))).text();$('stage').replaceChildren(clean(t));[...$('vers').children].forEach(b=>press(b,b.dataset.id==v));pins();if(tab=='comp')light(D.components[cur].id);if(Z)zoom(Z.k)}
 // 意见在图上的位置（舞台内的像素）：组件在就跟着组件，否则用 mm 坐标，都没有就不放钉子
 function spot(f){const s=pic(),o=s.getBoundingClientRect(),g=find(f.comp);let p,m;
  if(g){const b=g.getBBox();p=new DOMPoint(b.x+b.width*(f.fx??.5),b.y+b.height*(f.fy??.5));m=g.getScreenCTM()}else if(f.mm){p=new DOMPoint(...f.mm);m=s.getScreenCTM()}else return null;
@@ -125,16 +133,38 @@ function list(){const n=s=>D.feedback.filter(f=>f.status==s).length,o=['open','d
 let queue=Promise.resolve(),tm,rev=0,edits=0,saved=0,drop=0;
 function save(sent){clearTimeout(tm);tm=0;drop=0;const at=++edits,b={round:D.comp_round,submitted:!!sent,items:D.components.map(c=>({id:c.id,cand:R[c.id]?.cand||null,verdict:R[c.id]?.v?N[R[c.id].v]:null,note:R[c.id]?.note||''}))};
  return queue=queue.then(async()=>{try{const r=await fetch('api/save',{method:'POST',body:JSON.stringify({...b,rev})}),a=await r.json();if(r.ok){rev=a.rev;saved=at}return r.ok?'':'没保存上：'+a.error}catch(_){return'没保存上：助手没在运行。请'+START+'再试。'}})}
-const auto=async()=>{const e=await save();$('msg').textContent=e||(D.answers?.submitted?'已保存。改过之后要重新提交。':'已保存')};
+const auto=async()=>{const e=await save();if(e&&Z)full();  // 没存上的提示在放大时看不见
+ $('msg').textContent=e||(D.answers?.submitted?'已保存。改过之后要重新提交。':'已保存')};
 function nav(){const n=D.components.filter(c=>R[c.id]?.v).length;$('prog').textContent=`看了 ${n} / ${D.components.length} 件`;
  $('nav').replaceChildren(...D.components.map((c,i)=>{const v=R[c.id]?.v,b=el('button',{onclick:()=>{$('msg').textContent='';comp(i)}},el('img',{src:url((c.cands.find(a=>a.id==R[c.id]?.cand)||c.cands[0]).file),alt:''}),el('b',{textContent:c.name}),el('span',{className:'tag '+(v=='ok'?'ok':v?'':'no'),textContent:v?N[v]:'没看'}));b.setAttribute('aria-current',i==cur);return b}))}
+const candName=(c,a)=>c.cands.length>1?a.id+(a.name?'　'+a.name:''):a.name||'这一版';
 function comp(i){cur=i;const c=D.components[i],r=R[c.id]??={};if(c.cands.length==1)r.cand=c.cands[0].id;$('name').textContent=c.name;$('q').textContent=c.ask;$('q').hidden=!c.ask;$('note').value=r.note||'';
- $('cands').replaceChildren(...c.cands.map(a=>{const t=c.cands.length>1?a.id+(a.name?'　'+a.name:''):a.name||'这一版';return el('label',{},el('img',{src:url(a.file),alt:c.name+'，'+t}),el('span',{},el('input',{type:'radio',name:'cand',checked:r.cand==a.id,onchange:()=>{r.cand=a.id;nav();auto()}}),t))}));
+ $('cands').replaceChildren(...c.cands.map(a=>{const t=candName(c,a),z=e=>{e.preventDefault();big(i,a.id)};return el('label',{},el('img',{src:url(a.file),alt:c.name+'，'+t,title:'点图放大',onclick:z}),el('button',{className:'big',type:'button',textContent:'放大',onclick:z}),el('span',{},el('input',{type:'radio',name:'cand',checked:r.cand==a.id,onchange:()=>{r.cand=a.id;nav();auto()}}),t))}));
  $('verdict').querySelectorAll('button').forEach(b=>press(b,b.dataset.v==r.v));light(c.id);nav()}
 $('verdict').onclick=e=>{const v=e.target.dataset.v;if(!v)return;const r=R[D.components[cur].id];if(v=='ok'&&!r.cand){$('msg').textContent='先在上面选一种画法。';return}r.v=r.v==v?null:v;$('verdict').querySelectorAll('button').forEach(b=>press(b,b.dataset.v==r.v));nav();auto()};
 $('note').oninput=()=>{edits++;drop=0;R[D.components[cur].id].note=$('note').value;clearTimeout(tm);tm=setTimeout(auto,500)};
 $('next').onclick=()=>{const a=D.components,k=a.map((_,i)=>(cur+1+i)%a.length).find(i=>!R[a[i].id]?.v);if(k==null){$('msg').textContent='都看过了，可以提交。';return}$('msg').textContent='';comp(k)};
 $('send').onclick=async()=>{const m=D.components.filter(c=>!R[c.id]?.v).length,e=await save(true);if(!e)D.answers={submitted:true};$('msg').textContent=e||`已提交${m?`，${m} 件没看，会标成“未审”`:''}。回对话里说一声“看完了”。`};
+
+// ---------- 放大看 ----------
+// 整图就在原来的舞台上放大，钉子和打钉照常可用；组件单独放大。100% 是整张刚好看全。
+let Z=null,shown='';
+const ratio=()=>{if(Z.node==$('bigimg'))return(Z.node.naturalWidth||4)/(Z.node.naturalHeight||3);const v=pic()?.viewBox.baseVal;return v?.width&&v.height?v.width/v.height:$('stage').clientWidth/Math.max(1,$('stage').clientHeight)};
+function zoom(k,x,y){const{box,node}=Z,b=box.getBoundingClientRect(),o=node.getBoundingClientRect();x??=b.left+b.width/2;y??=b.top+b.height/2;const fx=(x-o.left)/(o.width||1),fy=(y-o.top)/(o.height||1);Z.k=k=Math.max(1,Math.min(16,k));
+ node.style.width=Math.max(80,Math.min(box.clientWidth-24,(box.clientHeight-24)*ratio()))*k+'px';const n=node.getBoundingClientRect();box.scrollLeft+=n.left+fx*n.width-x;box.scrollTop+=n.top+fy*n.height-y;$('zoom').children[1].textContent=Math.round(k*100)+'%'}
+function full(card,node){if(Z){Z.card.classList.remove('zoomed');Z.node.style.width=''}Z=card?{card,node,box:card.querySelector('div.view'),k:1}:null;document.body.classList.toggle('full',!!Z);card?.classList.add('zoomed');for(const k of['zoom','close'])$(k).hidden=!Z;$('full').hidden=!!Z||tab!='fig';$('big').hidden=card!=$('big');if(Z)zoom(1);pins()}
+function big(i,k){if(i!=cur)comp(i);const c=D.components[i],a=c.cands.find(x=>x.id==(k||R[c.id].cand))||c.cands[0],many=c.cands.length>1;shown=a.id;$('bigname').textContent=c.name;$('bigimg').alt=c.name+'，'+candName(c,a);
+ $('bigc').hidden=!many;$('bigc').replaceChildren(...c.cands.map(x=>{const b=el('button',{textContent:candName(c,x),onclick:()=>big(cur,x.id)});press(b,x.id==a.id);return b}));$('pick').hidden=!many;$('pick').textContent=R[c.id].cand==a.id?'已选这种':'选这种';$('pick').disabled=R[c.id].cand==a.id;$('prev').hidden=$('foll').hidden=D.components.length<2;
+ $('bigimg').onload=()=>{if(Z?.node==$('bigimg'))zoom(1)};$('bigimg').src=url(a.file);if(Z?.card!=$('big'))full($('big'),$('bigimg'))}
+$('full').onclick=()=>full($('left'),$('stage'));$('close').onclick=()=>full();
+$('zoom').onclick=e=>{const z=e.target.dataset.z;if(z)zoom(z=='0'?1:Z.k*(z>0?1.4:1/1.4))};
+$('pick').onclick=()=>{R[D.components[cur].id].cand=shown;comp(cur);big(cur,shown);auto()};
+const step=n=>big((cur+n+D.components.length)%D.components.length);$('prev').onclick=()=>step(-1);$('foll').onclick=()=>step(1);
+for(const v of document.querySelectorAll('div.view')){
+ v.addEventListener('wheel',e=>{if(!Z)return;e.preventDefault();zoom(Z.k*Math.exp(-Math.max(-240,Math.min(240,e.deltaY*(e.deltaMode?16:1)))*.002),e.clientX,e.clientY)},{passive:false});
+ v.addEventListener('pointerdown',e=>{if(!Z||e.button||e.pointerType=='touch'||document.body.classList.contains('native')||e.target.closest('button'))return;const r=v.getBoundingClientRect();if(e.clientX>r.left+v.clientWidth||e.clientY>r.top+v.clientHeight)return;e.preventDefault();const x=e.clientX+v.scrollLeft,y=e.clientY+v.scrollTop,mv=q=>{v.scrollLeft=x-q.clientX;v.scrollTop=y-q.clientY},up=()=>{v.classList.remove('drag');removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};v.classList.add('drag');addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up)})}
+addEventListener('keydown',e=>{if(!Z||e.ctrlKey||e.metaKey||e.altKey||document.body.classList.contains('native')||e.target.isContentEditable||e.target.matches?.('textarea,input'))return;const f={Escape:()=>full(),'+':()=>zoom(Z.k*1.4),'=':()=>zoom(Z.k*1.4),'-':()=>zoom(Z.k/1.4),0:()=>zoom(1)}[e.key];if(f){e.preventDefault();f()}});
+addEventListener('resize',()=>Z&&zoom(Z.k));
 
 // ---------- 内容卡：极简 Markdown，先转义再加标签 ----------
 const esc=s=>s.replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`);
@@ -158,18 +188,18 @@ function markdown(t){const L=t.replace(/<!--[^]*?-->/g,'').split(/\r?\n/),o=[],l
 
 // ---------- 页面 ----------
 const has=()=>({fig:D.versions.length,comp:D.components.length,card:D.card.replace(/<!--[^]*?-->/g,'').trim()});
-function show(t){tab=t;document.body.dataset.tab=t;mark();const h=has();[...$('tabs').children].forEach(b=>{b.hidden=!h[b.dataset.t];press(b,b.dataset.t==t)});
+function show(t){if(Z)full();tab=t;document.body.dataset.tab=t;mark();const h=has();[...$('tabs').children].forEach(b=>{b.hidden=!h[b.dataset.t];press(b,b.dataset.t==t)});
  $('left').hidden=t=='card'||!h.fig;$('pfig').hidden=t!='fig';$('pcomp').hidden=t!='comp';$('pcard').hidden=t!='card';document.body.toggleAttribute('data-alone',!h.fig);
- $('hint').textContent=t=='fig'?'钉子跟着组件走，改完也留着':'亮着的是正在看的这一件';$('annot').hidden=!$('annot').dataset.ok||t!='fig';light(null);pins();if(t=='comp')comp(cur)}
+ $('hint').textContent=t=='fig'?'钉子跟着组件走，改完也留着':'亮着的是正在看的这一件';$('annot').hidden=!$('annot').dataset.ok||t!='fig';$('full').hidden=t!='fig';light(null);pins();if(t=='comp')comp(cur)}
 $('tabs').onclick=e=>e.target.dataset.t&&show(e.target.dataset.t);
-$('new').onclick=async()=>{await queue;if(edits!=saved&&!drop){const e=await save();if(e){drop=1;if(tab!='comp')show('comp');$('msg').textContent=e+'。再点一次刷新，就放弃没存上的内容。';return}}history.replaceState(null,'','#'+tab);location.reload()};  // 去掉旧版号，刷新后看到的是最新一版
+$('new').onclick=async()=>{await queue;if(edits!=saved&&!drop){const e=await save();if(e){drop=1;if(Z)full();if(tab!='comp')show('comp');$('msg').textContent=e+'。再点一次刷新，就放弃没存上的内容。';return}}history.replaceState(null,'','#'+tab);location.reload()};  // 去掉旧版号，刷新后看到的是最新一版
 // ChatGPT 桌面 App 的内置浏览器才有打钉接口；别处不显示这个按钮
 const A=document.oai?.annotation;if(typeof A?.toggle=='function'&&typeof A?.isActive=='function'){const m=a=>{$('annot').textContent=a?'正在打钉，点图上的组件':'在图上打钉';document.body.classList.toggle('native',a)};$('annot').dataset.ok=1;$('annot').onclick=()=>{light(null);A.toggle(!A.isActive())};document.addEventListener('oaiannotationmodechange',e=>m(e.detail.active));m(A.isActive())}
 const empty=t=>{$('empty').textContent=t;$('empty').hidden=false};
 async function home(){const L=await(await fetch('/api/list')).json();$('title').textContent='配图审阅';document.title='配图审阅';if(!L.length)return empty('还没有图。回到对话里说要画什么。');$('list').hidden=false;
  $('list').replaceChildren(...L.map(f=>el('a',{href:`/${f.id}/`},f.thumb?el('img',{src:`/${f.id}/`+url(f.thumb),alt:''}):el('i',{textContent:'还没有图'}),el('div',{},el('b',{textContent:f.title||f.id}),f.error?el('span',{className:'tag',textContent:'打不开'}):el('span',{className:'tag '+(f.example?'no':f.open?'':'ok'),textContent:f.example?'示例':f.open?`${f.open} 条待改`:f.final?'已定稿':''}),el('small',{textContent:f.error||`${f.id}${f.round?` · 第 ${f.round} 轮`:''} · ${f.final?'已定稿':`可以做到第 ${f.step} 步`}`})))))}
 async function page(){const r=await fetch('api/review');D=await r.json();if(!r.ok){$('title').textContent='打不开';return empty(D.error)}
- $('title').textContent=D.figure;document.title=D.figure+' · 配图审阅';$('sub').textContent=[D.example?'示例':D.id,D.round?`第 ${D.round} 轮`:'',D.size].filter(Boolean).join(' · ');$('home').hidden=false;
+ $('title').textContent=D.figure;document.title=D.figure+' · 配图审阅';$('sub').textContent=[D.example?'示例':D.id,D.round?`第 ${D.round} 轮`:'',D.size].filter(Boolean).join(' · ');$('home').hidden=false;for(const k of['behind','last']){$(k).textContent=D[k]||'';$(k).hidden=!D[k]}
  rev=D.answers?.rev||0;for(const x of D.answers?.items||[])R[x.id]={cand:x.cand,v:Object.keys(N).find(k=>N[k]==x.verdict),note:x.note};if(D.answers?.submitted)$('msg').textContent='这一轮已提交过，可以改了再提交。';
  const poll=()=>setInterval(async()=>{try{const r=await fetch('api/review');if(r.ok&&(await r.json()).stamp!=D.stamp)$('new').hidden=false}catch(_){}},5000);
  const h=has(),first=Object.keys(h).find(k=>h[k]);if(!first){poll();return empty('这张图还没有可看的内容。')}

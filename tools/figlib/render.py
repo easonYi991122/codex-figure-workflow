@@ -13,7 +13,7 @@ MAX_OPEN = 2  # 一个浏览器约 12 个进程、600 MB
 MAX_MEMORY = 3 << 30  # 一个浏览器（整组进程）最多用这么多内存，超了由系统结束它
 MAX_SVG = 40_000_000
 MAX_QUEUE = 20
-VERSION = hashlib.sha256(b"".join(Path(__file__).with_name(n).read_bytes().replace(b"\r\n", b"\n") for n in ("core.py", "refs.py", "render.py", "render_page.js", "serve.py"))).hexdigest()[:12]  # 认出还在跑旧代码的助手
+VERSION = hashlib.sha256(b"".join(Path(__file__).with_name(n).read_bytes().replace(b"\r\n", b"\n") for n in ("core.py", "deliver.py", "refs.py", "render.py", "render_page.js", "serve.py"))).hexdigest()[:12]  # 认出还在跑旧代码的助手
 STOP = threading.Event()  # 助手要退出：正在画的也停
 JOB = re.compile(r"(part_)?\d+_[0-9a-f]{8}")
 
@@ -227,7 +227,9 @@ def _render_direct(exe, job, out, end):
 
 def heartbeat():
     """助手在运行就返回它的心跳，否则 None。"""
-    h = read_json(HELPER / "heartbeat.json")
+    for _ in range(6):  # 正好碰上助手在改写这个文件，会短暂读不到
+        if (h := read_json(HELPER / "heartbeat.json")) is not None: break
+        time.sleep(.1)
     return h if isinstance(h, dict) and abs(time.time() - h.get("time", 0)) < 10 else None
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent; TOOLS = HERE.parent / "tools"
 TMP = Path(tempfile.mkdtemp(prefix="figtest_")).resolve(); os.environ["FIG_ROOT"] = str(TMP); os.environ.pop("FIG_TEST", None)
 sys.dont_write_bytecode = True; sys.path.insert(0, str(TOOLS))
-from figlib import core, render, serve
+from figlib import core, deliver, render, serve
 
 NS = 'xmlns="http://www.w3.org/2000/svg"'
 GOOD = f'<svg {NS} viewBox="0 0 60 40"><rect data-gap="bg" width="60" height="40" fill="#fff"/><circle data-gap="item" id="dot" cx="15" cy="20" r="6" fill="#28c"/><text data-gap="item" id="t" x="30" y="21" font-family="Arial" font-size="4">Label</text></svg>'
@@ -143,7 +143,7 @@ with render._browser(sys.argv[1:]) as alive:
         self.assertEqual(job("safe")[1]["problems"], {})
 
     def test_text_runs_and_marks(self):
-        code, r = job("more"); p = r["problems"]; small = "\n".join(p["below_min_pt"]); self.assertEqual(code, 1)
+        code, r = job("more"); self.assertIn("problems", r, r); p = r["problems"]; small = "\n".join(p["below_min_pt"]); self.assertEqual(code, 1)
         self.assertIn("Big tiny", small); self.assertIn("flat", small); self.assertNotIn("CO2", small)  # 句中的小字、压扁的字都要报，下标不报
         self.assertEqual((p["fonts"], p["out_of_canvas"]), (["No Such Font"], ["Loose"])); self.assertIn("itme", p["unmarked"][0])
 
@@ -178,11 +178,26 @@ with render._browser(sys.argv[1:]) as alive:
             self.assertFalse([n for n in names if n.startswith("docProps")]); self.assertTrue(z.read("ppt/media/image1.png").startswith(b"\x89PNG"))
 
 
+def confirm(name, *a, **k):
+    """旧规则的测试：先当作已经交付，再确认。交付本身在 Deliver 里测。"""
+    d = core.figdir(name); core.current_round(d) and deliver.record(d); return core.confirm(name, *a, **k)
+
+
+def gate(name, step): d = core.figdir(name); core.current_round(d) and deliver.record(d); return core.gate(name, step)
+
+
+def placed():
+    """画面和 GOOD 一样，但按规定用 place 装好的整图。"""
+    f = TMP / "placed.svg"
+    if not f.is_file(): (TMP / "dot").mkdir(exist_ok=True); (TMP / "dot/component.svg").write_bytes(GOOD.encode()); f.write_text(f'<svg {NS} viewBox="0 0 60 40"><g id="dot" data-box="0 0 60 40"/></svg>', encoding="utf-8"); deliver.fill(f, {"dot": TMP / "dot/component.svg"}, {})
+    return f.read_bytes()
+
+
 def make(name):
     """一张各道闸门都已满足的图，除了 final 确认。"""
     d = core.new(name, "测试", 60, 40); r = d / "r1"; svg = r / "layout/layout.svg"; w = core.write_json; core.write_atomic(r / "draft/A/layout.svg", GOOD.encode())
-    core.write_atomic(d / "content_card.md", b"# card\n"); core.write_atomic(svg, GOOD.encode()); core.write_atomic(r / "components/dot/component.svg", GOOD.encode()); sha = core.sha256(svg)
-    w(d / "science/verdict.json", {"verdict": "GO"}); core.confirm(name, "content", "可以", ["content_card.md", "r1/draft/A/layout.svg"]); core.confirm(name, "components", "都行", ["r1/components"])
+    core.write_atomic(d / "content_card.md", b"# card\n"); core.write_atomic(svg, placed()); core.write_atomic(r / "components/dot/component.svg", GOOD.encode()); sha = core.sha256(svg)
+    w(d / "science/verdict.json", {"verdict": "GO"}); confirm(name, "content", "可以", ["content_card.md", "r1/draft/A/layout.svg"]); confirm(name, "components", "都行", ["r1/components"])
     shutil.copyfile(TMP / "good.svg", r / "layout/qa/render.png") if (r / "layout/qa").mkdir(parents=True) is None else None  # 内容不重要，freeze 只复制
     for n in ("measure.json", "gaps.json"): w(r / "layout/qa" / n, {"ok": True, "svg_sha256": sha, "min_mm": .8, "min_pt": 7, "dpi": 600, "png_sha256": core.sha256(r / "layout/qa/render.png")})
     w(r / "check/figure/verdict.json", {"verdict": "pass", "svg_sha256": sha}); w(r / "check/science/verdict.json", {"verdict": "GO", "svg_sha256": sha, "science_sha256": core.sha256(d / "science/verdict.json")})
@@ -192,23 +207,23 @@ def make(name):
 class Gate(unittest.TestCase):
     def blocked(self, d, first, word):
         """从 first 步开始拦，前一步不受影响。"""
-        self.assertEqual(core.gate(d.name, first - 1), []); m = core.gate(d.name, first); self.assertIn(word, "".join(m)); self.assertIn(word, "".join(core.gate(d.name, 10)))
+        self.assertEqual(gate(d.name, first - 1), []); m = gate(d.name, first); self.assertIn(word, "".join(m)); self.assertIn(word, "".join(gate(d.name, 10)))
 
     def test_every_rule(self):
-        d = make("G1"); L = d / "r1/layout"; final = lambda: core.confirm("G1", "final", "定稿", ["r1/layout/layout.svg"]); self.assertEqual(core.gate("G1", 9), []); self.blocked(d, 10, "定稿"); final(); self.assertEqual(core.gate("G1", 10), [])
+        d = make("G1"); L = d / "r1/layout"; final = lambda: confirm("G1", "final", "定稿", ["r1/layout/layout.svg"]); self.assertEqual(gate("G1", 9), []); self.blocked(d, 10, "定稿"); final(); self.assertEqual(gate("G1", 10), [])
         files = [(d / "science/verdict.json", {"verdict": "NO_GO"}, 2, "NO_GO"), (L / "qa/measure.json", {"ok": False, "min_pt": 7, "svg_sha256": core.sha256(L / "layout.svg")}, 8, "不合格"), (L / "qa/gaps.json", {"ok": True, "svg_sha256": "0"}, 8, "不是现在的"),
                  (d / "r1/check/figure/verdict.json", {"verdict": "fix"}, 9, "fix"), (d / "r1/check/science/verdict.json", {"verdict": "GO", "svg_sha256": "0"}, 9, "不是现在的"), (d / "r1/check/science/verdict.json", {"verdict": "GO", "svg_sha256": core.sha256(L / "layout.svg"), "science_sha256": "0"}, 9, "不是按现在的")]
         for p, bad, step, word in files:
-            old = p.read_bytes(); core.write_json(p, bad); self.blocked(d, step, word); p.unlink(); self.blocked(d, step, "缺"); p.write_bytes(old); self.assertEqual(core.gate("G1", 10), [])
+            old = p.read_bytes(); core.write_json(p, bad); self.blocked(d, step, word); p.unlink(); self.blocked(d, step, "缺"); p.write_bytes(old); self.assertEqual(gate("G1", 10), [])
         for p, step, word in ((d / "content_card.md", 4, "文件变了"), (d / "r1/draft/A/layout.svg", 4, "文件变了"), (d / "r1/components/dot/component.svg", 7, "dot")):  # 确认后文件变了
-            old = p.read_bytes(); p.write_bytes(old + b" "); self.blocked(d, step, word); p.write_bytes(old); self.assertEqual(core.gate("G1", 10), [])
-        core.feedback_add("G1", "字太小"); self.blocked(d, 10, "第 1 条"); core.feedback_set("G1", 1, "done", "放大了"); self.assertIn("增加或改判", "".join(core.gate("G1", 10))); core.confirm("G1", "final", "测试", ["r1/layout/layout.svg"], by="test"); self.assertIn("增加或改判", "".join(core.gate("G1", 10))); final(); self.assertEqual(core.gate("G1", 10), [])
-        (L / "layout.svg").write_bytes(GOOD.encode() + b" "); m = "".join(core.gate("G1", 10)); self.assertIn("重跑 check", m); self.assertIn("要重查", m); self.assertIn("定稿确认之后文件变了", m)
+            old, at = p.read_bytes(), p.stat().st_mtime; p.write_bytes(old + b" "); self.blocked(d, step, word); p.write_bytes(old); os.utime(p, (at, at)); self.assertEqual(gate("G1", 10), [])
+        core.feedback_add("G1", "字太小"); self.blocked(d, 10, "第 1 条"); core.feedback_set("G1", 1, "done", "放大了"); self.assertIn("增加或改判", "".join(gate("G1", 10))); confirm("G1", "final", "测试", ["r1/layout/layout.svg"], by="test"); self.assertIn("增加或改判", "".join(gate("G1", 10))); final(); self.assertEqual(gate("G1", 10), [])
+        (L / "layout.svg").write_bytes(GOOD.encode() + b" "); m = "".join(gate("G1", 10)); self.assertIn("重跑 check", m); self.assertIn("要重查", m); self.assertIn("定稿确认之后文件变了", m)
 
     def test_final_covers_content_and_png(self):
-        d = make("G7"); core.confirm("G7", "final", "定稿", ["r1/layout/layout.svg"]); self.assertEqual(core.gate("G7", 10), []); p = d / "r1/layout/qa/render.png"; old = p.read_bytes()
-        p.write_bytes(b"other"); self.assertIn("render.png", "".join(core.gate("G7", 10))); p.write_bytes(old); q = p.parent / "measure.json"; m = core.read_json(q); core.write_json(q, {**m, "dpi": 96}); self.assertIn("96 dpi", "".join(core.gate("G7", 10))); core.write_json(q, m)
-        core.write_atomic(d / "content_card.md", b"# changed\n"); core.confirm("G7", "content", "改了", ["content_card.md", "r1/draft"]); self.assertIn("定稿确认之后文件变了", "".join(core.gate("G7", 10)))
+        d = make("G7"); confirm("G7", "final", "定稿", ["r1/layout/layout.svg"]); self.assertEqual(gate("G7", 10), []); p = d / "r1/layout/qa/render.png"; old = p.read_bytes()
+        p.write_bytes(b"other"); self.assertIn("render.png", "".join(gate("G7", 10))); p.write_bytes(old); q = p.parent / "measure.json"; m = core.read_json(q); core.write_json(q, {**m, "dpi": 96}); self.assertIn("96 dpi", "".join(gate("G7", 10))); core.write_json(q, m)
+        core.write_atomic(d / "content_card.md", b"# changed\n"); confirm("G7", "content", "改了", ["content_card.md", "r1/draft"]); self.assertIn("定稿确认之后文件变了", "".join(gate("G7", 10)))
 
     def test_nothing_lost_when_parallel(self):
         core.new("G8", "并行", 60, 40)
@@ -216,14 +231,14 @@ class Gate(unittest.TestCase):
         fb = core.read_json(core.FIGURES / "G8/feedback.json"); self.assertEqual((sorted(f["n"] for f in fb), len({f["text"] for f in fb})), (list(range(1, 25)), 24)); self.assertRaises(core.FigError, core.feedback_set, "G8", 1, "done")
 
     def test_component_confirm_matches(self):
-        d = make("C2"); put = lambda p, b=GOOD.encode(): core.write_atomic(d / p, b); no = lambda *f: self.assertRaises(core.FigError, core.confirm, "C2", "components", "好", list(f))
-        put("r1/components/new/component.svg"); self.assertIn("new", "".join(core.gate("C2", 7)))  # 内容和 dot 一样，也要单独确认
+        d = make("C2"); put = lambda p, b=GOOD.encode(): core.write_atomic(d / p, b); no = lambda *f: self.assertRaises(core.FigError, confirm, "C2", "components", "好", list(f))
+        put("r1/components/new/component.svg"); self.assertIn("new", "".join(gate("C2", 7)))  # 内容和 dot 一样，也要单独确认
         put("r1/components/two/A/component.svg", b"<a/>"); put("r1/components/two/B/component.svg", b"<b/>"); no("r1/components")
         serve.save_answers(d, {"round": 1, "submitted": True, "items": [{"id": "two", "cand": "B", "verdict": "通过"}, {"id": "new", "cand": "A", "verdict": "重画"}]})
-        no("r1/components/two/A/component.svg"); no("r1/components/new/component.svg"); core.confirm("C2", "components", "好", ["r1/components/two/B/component.svg"]); self.assertNotIn("two", "".join(core.gate("C2", 7)))
-        serve.save_answers(d, {"round": 1, "rev": 1, "items": [{"id": "two", "cand": "A", "verdict": "通过"}, {"id": "dot", "cand": "A", "verdict": "重画"}]}); m = "".join(core.gate("C2", 7)); self.assertIn("改了主意：dot、two", m)
+        no("r1/components/two/A/component.svg"); no("r1/components/new/component.svg"); confirm("C2", "components", "好", ["r1/components/two/B/component.svg"]); self.assertNotIn("two", "".join(gate("C2", 7)))
+        serve.save_answers(d, {"round": 1, "rev": 1, "items": [{"id": "two", "cand": "A", "verdict": "通过"}, {"id": "dot", "cand": "A", "verdict": "重画"}]}); m = "".join(gate("C2", 7)); self.assertIn("改了主意：dot、two", m)
         for k in ("dot/component.svg", "two/B/component.svg"): put(f"r2/components/{k}", (d / f"r1/components/{k}").read_bytes())
-        self.assertIn("改了主意：dot、two", "".join(core.gate("C2", 7))); time.sleep(1.1); core.confirm("C2", "components", "还是用原来的", ["r2/components"]); self.assertEqual(core.gate("C2", 7), [])  # 原样复制到下一轮不算改过；作者重新同意才行
+        self.assertIn("改了主意：dot、two", "".join(gate("C2", 7))); time.sleep(1.1); confirm("C2", "components", "还是用原来的", ["r2/components"]); self.assertEqual(gate("C2", 7), [])  # 原样复制到下一轮不算改过；作者重新同意才行
 
     def test_svg_root(self):
         cut = lambda s: s[slice(*core.svg_root(s) or (0, 0))]; t = time.monotonic()
@@ -233,25 +248,25 @@ class Gate(unittest.TestCase):
         self.assertLess(time.monotonic() - t, 5)
 
     def test_new_figure_and_new_round(self):
-        d = core.new("G2", "空", 60, 40); self.assertEqual(core.gate("G2", 1), []); self.assertIn("science", core.gate("G2", 2)[0]); self.assertEqual(len(core.gate("G2", 7)), 3); self.assertRaises(core.FigError, core.new, "G2", "x", 1, 1); self.assertRaises(core.FigError, core.new, "../x", "x", 1, 1)
-        d = make("G3"); core.confirm("G3", "final", "定稿", ["r1/layout/layout.svg"]); core.write_atomic(d / "r2/layout/layout.svg", GOOD.encode()); self.blocked(d, 8, "r2/layout/qa"); self.assertIn("不是当前这一版", "".join(core.gate("G3", 10)))
+        d = core.new("G2", "空", 60, 40); self.assertEqual(gate("G2", 1), []); self.assertIn("science", gate("G2", 2)[0]); self.assertEqual(len(gate("G2", 7)), 3); self.assertRaises(core.FigError, core.new, "G2", "x", 1, 1); self.assertRaises(core.FigError, core.new, "../x", "x", 1, 1)
+        d = make("G3"); confirm("G3", "final", "定稿", ["r1/layout/layout.svg"]); core.write_atomic(d / "r2/layout/layout.svg", GOOD.encode()); self.blocked(d, 8, "r2/layout/qa"); self.assertIn("不是当前这一版", "".join(gate("G3", 10)))
 
     def test_confirm(self):
-        d = make("G4"); no = lambda *a, **k: self.assertRaises(core.FigError, core.confirm, "G4", *a, **k)
+        d = make("G4"); no = lambda *a, **k: self.assertRaises(core.FigError, confirm, "G4", *a, **k)
         no("content", "  ", ["content_card.md", "r1/draft"]); no("content", "好", ["r1/draft"]); no("content", "好", ["content_card.md"]); no("components", "好", ["feedback.json"]); no("content", "好", ["no.md"]); no("components", "好", [str(TMP / "good.svg")]); no("final", "好", ["content_card.md"])
         before = core.read_json(d / "state.json")["confirmations"]; code, _ = fig("confirm", "G4", "final", "--words", "定稿吧", "--files", "figures/G4/r1/layout/layout.svg", "--by", "test"); self.assertEqual(code, 0)
         after = core.read_json(d / "state.json")["confirmations"]; self.assertEqual(after[:-1], before); self.assertEqual(after[-1]["words"], "定稿吧")
         code, r = fig("gate", "G4", 10); self.assertEqual(code, 1); self.assertIn("不是作者确认", r["missing"][0]); self.assertEqual(fig("gate", "G4", 10, FIG_TEST="1")[0], 0)
 
     def test_freeze(self):
-        d = make("G5"); self.assertEqual(fig("freeze", "G5")[0], 1); self.assertEqual([*d.glob("*final*")], []); core.confirm("G5", "final", "定稿", ["r1/layout/layout.svg"]); code, r = fig("freeze", "G5"); self.assertEqual(code, 0, r)
+        d = make("G5"); self.assertEqual(fig("freeze", "G5")[0], 1); self.assertEqual([*d.glob("*final*")], []); confirm("G5", "final", "定稿", ["r1/layout/layout.svg"]); code, r = fig("freeze", "G5"); self.assertEqual(code, 0, r)
         out = TMP / r["dir"]; man = core.read_json(out / "manifest.json"); self.assertEqual(set(man["files"]), {"layout.svg", "render.png", "G5.pptx", "content_card.md", "state.json"})
         for n, h in man["files"].items(): self.assertEqual(core.sha256(out / n), h)
         code, r2 = fig("freeze", "G5"); self.assertEqual((code, r2["dir"]), (0, r["dir"] + "_2")); self.assertEqual(core.read_json(out / "manifest.json"), man)
         self.assertEqual(fig("status", "G5")[1]["step"], 10)
 
     def test_components_accumulate(self):
-        d = make("C1"); put = lambda p, b: core.write_atomic(d / p, b); ok = lambda *f: core.confirm("C1", "components", "好", list(f)); bad = lambda: "".join(core.gate("C1", 7)); sun = "r2/components/sun/image.png"
+        d = make("C1"); put = lambda p, b: core.write_atomic(d / p, b); ok = lambda *f: confirm("C1", "components", "好", list(f)); bad = lambda: "".join(gate("C1", 7)); sun = "r2/components/sun/image.png"
         put("r1/components/_work/component.svg", b"tmp"); put("r1/components/dot/_work/component.svg", b"tmp"); self.assertEqual(bad(), ""); self.assertEqual([c["id"] for c in serve.components(d)], ["dot"])  # _ 开头的不算
         put("r1/components/dot/notes.json", b"{}"); self.assertRaises(core.FigError, ok, "r1/components/dot/notes.json"); self.assertRaises(core.FigError, ok, "r1/components/_work/component.svg")
         put("r2/components/dot/component.svg", GOOD.encode()); self.assertEqual(bad(), "")  # 换轮次、内容没变：不用重新确认
@@ -260,7 +275,7 @@ class Gate(unittest.TestCase):
         put("r2/components/empty/preview.png", b"p"); self.assertIn("empty", bad()); shutil.rmtree(d / "r2/components/empty"); (d / "r3/components/_work").mkdir(parents=True); self.assertIn("还没有组件", bad())
 
     def test_limits(self):
-        d = make("L1"); qa = d / "r1/layout/qa"; self.assertEqual(core.gate("L1", 8), [])
+        d = make("L1"); qa = d / "r1/layout/qa"; self.assertEqual(gate("L1", 8), [])
         for n, change, word in (("measure.json", {"min_pt": 6}, "最小字号"), ("gaps.json", {"min_mm": 0}, "最小间距"), ("gaps.json", {"min_mm": None}, "最小间距"), ("gaps.json", {"min_mm": float("nan")}, "最小间距"), ("measure.json", {"no_gap": True}, "--no-gap")):
             old = core.read_json(qa / n); core.write_json(qa / n, {**old, **change}); self.blocked(d, 8, word); core.write_json(qa / n, old)
         code, _ = fig("new", "L2", "--title", "t", "--width", 60, "--height", 40, "--min-mm", 1.5, "--min-pt", 5); self.assertEqual(code, 0)
@@ -270,21 +285,21 @@ class Gate(unittest.TestCase):
     def test_canvas_size(self):
         d = make("CV1"); st = core.read_json(d / "state.json")
         for change, bad in (({}, False), ({"height_mm": 50}, False), ({"width_mm": 120}, True), ({"height_mm": 30}, True)):
-            core.write_json(d / "state.json", {**st, **change}); self.assertEqual(any("画布" in m for m in core.gate("CV1", 8)), bad, change)
+            core.write_json(d / "state.json", {**st, **change}); self.assertEqual(any("画布" in m for m in gate("CV1", 8)), bad, change)
         core.write_json(d / "state.json", st); f = d / "x.svg"
         for a, bad in (('width="60mm" height="40mm"', False), ('width="6cm"', False), ('width="100%"', False), ('width="30mm" height="20mm"', True), ('width="60"', True)): f.write_text('<!-- <svg width="30mm"> -->' + GOOD.replace("<svg ", f"<svg {a} ")); self.assertEqual(bool(core.canvas_wrong(d, f)), bad, a)
 
     def test_resize(self):
-        make("CV2"); core.resize("CV2", 120, 50, "改成 120 宽"); st = core.read_json(core.FIGURES / "CV2/state.json"); self.assertEqual((st["width_mm"], st["size_changes"][0]["from"]), (120, [60, 40])); self.assertTrue(any("画布" in m for m in core.gate("CV2", 8)))
+        make("CV2"); core.resize("CV2", 120, 50, "改成 120 宽"); st = core.read_json(core.FIGURES / "CV2/state.json"); self.assertEqual((st["width_mm"], st["size_changes"][0]["from"]), (120, [60, 40])); self.assertTrue(any("画布" in m for m in gate("CV2", 8)))
         with self.assertRaises(core.FigError): core.resize("CV2", 60, 40, " ")
 
     def test_must_fix_left(self):
         d = make("M1")
         for k, extra in (("figure", {"issues": [{"level": "suggest"}, {"level": "must_fix"}]}), ("science", {"must_fix": ["箭头反了"]})):
-            p = d / f"r1/check/{k}/verdict.json"; old = core.read_json(p); core.write_json(p, {**old, **extra}); self.blocked(d, 9, "必须改"); core.write_json(p, {**old, "issues": [{"level": "suggest"}], "must_fix": []}); self.assertEqual(core.gate("M1", 9), [])
+            p = d / f"r1/check/{k}/verdict.json"; old = core.read_json(p); core.write_json(p, {**old, **extra}); self.blocked(d, 9, "必须改"); core.write_json(p, {**old, "issues": [{"level": "suggest"}], "must_fix": []}); self.assertEqual(gate("M1", 9), [])
 
     def test_template_card(self):
-        d = make("T1"); (d / "content_card.md").write_bytes(core.TEMPLATE.read_bytes().replace(b"\n", b"\r\n") + b"\n"); self.assertRaisesRegex(core.FigError, "空模板", core.confirm, "T1", "content", "好", ["content_card.md", "r1/draft/A/layout.svg"])
+        d = make("T1"); (d / "content_card.md").write_bytes(core.TEMPLATE.read_bytes().replace(b"\n", b"\r\n") + b"\n"); self.assertRaisesRegex(core.FigError, "空模板", confirm, "T1", "content", "好", ["content_card.md", "r1/draft/A/layout.svg"])
 
     def test_step0_and_reserved(self):
         self.assertEqual(fig("gate", "none", 0)[0], 0); self.assertRaises(core.FigError, core.new, "api", "t", 1, 1)
@@ -292,13 +307,118 @@ class Gate(unittest.TestCase):
     def test_example_readonly_and_demo(self):
         before = {p: core.sha256(p) for p in core.EXAMPLES.rglob("*") if p.is_file() and "answers" not in p.parts}
         for a in (("confirm", "water_cycle", "final", "--words", "好", "--files", "r2/layout/layout.svg"), ("feedback", "add", "water_cycle", "--text", "x"), ("feedback", "set", "water_cycle", 5, "--status", "done")): code, r = fig(*a); self.assertEqual(code, 2); self.assertIn("fig.py demo", r["error"])
-        self.assertEqual({p: core.sha256(p) for p in before}, before); code, r = fig("demo"); self.assertEqual(code, 0); self.assertEqual(r["url"], f"http://localhost:{PORT}/demo_water_cycle/"); self.assertEqual(core.gate("demo_water_cycle", 9), [])
+        self.assertEqual({p: core.sha256(p) for p in before}, before); code, r = fig("demo"); self.assertEqual(code, 0); self.assertEqual(r["url"], f"http://localhost:{PORT}/demo_water_cycle/"); self.assertEqual(gate("demo_water_cycle", 9), [])
         core.feedback_add("demo_water_cycle", "练习"); self.assertEqual(fig("demo")[0], 0); self.assertEqual(core.read_json(core.FIGURES / "demo_water_cycle/feedback.json")[-1]["text"], "练习")
 
     def test_feedback_append_only(self):
         d = core.new("G6", "意见", 60, 40); code, r = fig("feedback", "add", "G6", "--text", "海太深", "--comp", "sea", "--mm", "3,4.5"); self.assertEqual((code, r["n"], r["mm"], r["status"]), (0, 1, [3, 4.5], "open"))
         fig("feedback", "add", "G6", "--text", "云太小"); self.assertNotEqual(fig("feedback", "set", "G6", 1, "--status", "wont")[0], 0); self.assertNotEqual(fig("feedback", "set", "G6", 1, "--status", "done", "--text", "改原话")[0], 0)
         self.assertEqual(fig("feedback", "set", "G6", 1, "--status", "wont", "--reply", "会压住字")[0], 0); fb = core.read_json(d / "feedback.json"); self.assertEqual([(f["n"], f["text"], f["status"]) for f in fb], [(1, "海太深", "wont"), (2, "云太小", "open")])
+
+
+class Deliver(unittest.TestCase):
+    """两边同一轮、内容一样，才算交付。"""
+    def comp(self, k, r=6, c="#28c", box="0 0 20 20", more=""): return f'<svg {NS} viewBox="{box}"><title>x</title><defs><linearGradient id="g"><stop offset="0" stop-color="{c}"/></linearGradient></defs><circle id="c" cx="10" cy="10" r="{r}" fill="url(#g)"/>{more}<text id="t" x="2" y="18" font-size="4" font-family="Arial">{k}</text></svg>'
+    def figure(self, *ids, extra="", css=""): return f'<svg {NS} viewBox="0 0 60 40">{css}<rect width="60" height="40" fill="#fff"/>' + "".join(f'<g id="{k}" data-gap="item" data-box="{5 + 28 * i} 8 20 20"><rect x="{5 + 28 * i}" y="8" width="20" height="20" fill="#ddd"/><text x="8" y="12" font-size="4">占位</text></g>' for i, k in enumerate(ids)) + extra + "</svg>"
+
+    def make(self, name, **kw):
+        d = core.new(name, "交付", 60, 40); put = lambda p, s: core.write_atomic(d / p, s.encode())
+        put("r1/draft/A/layout.svg", self.figure("a", "b", **kw)); put("r1/components/a/component.svg", self.comp("a")); put("r1/components/b/component.svg", self.comp("b")); deliver.place(name); self.assertEqual(deliver.problems(d), []); deliver.record(d, "第一版"); return d, put
+
+    def svg(self, d, r=2): return (d / f"r{r}/draft/A/layout.svg").read_text(encoding="utf-8")
+
+    def test_each_missing_side(self):
+        d, put = self.make("D1"); bad = lambda: "".join(deliver.problems(d)); self.assertEqual(deliver.behind(d), "")
+        put("r2/draft/A/layout.svg", self.svg(d, 1)); self.assertIn("没有组件", bad()); self.assertIn("整图是第 2 轮的，组件还是第 1 轮的", deliver.behind(d))  # 只更新整图
+        put("r2/components/a/component.svg", self.comp("a")); self.assertIn("少了这些组件：b", bad()); put("r2/components/b/component.svg", self.comp("b")); self.assertEqual(bad(), ""); self.assertIn("没有交付", deliver.behind(d))
+        shutil.rmtree(d / "r2/draft"); self.assertIn("没有整图", bad()); self.assertIn("组件还是第 2 轮的", deliver.behind(d))  # 只更新组件
+        for f in ("r2/_stage/a.svg", "r2/draft/A/layout_v2.svg", "r2/components/a/variants.svg", "r2/components/_stage/x.svg", "style/x.svg"): put(f, GOOD)
+        put("r2/_work/y.svg", GOOD); put("r2/components/a/qa/z.svg", GOOD); self.assertEqual(sorted(deliver.hidden(d, 2)), sorted(["r2/_stage/a.svg", "r2/draft/A/layout_v2.svg", "r2/components/_stage/x.svg", "r2/components/a/variants.svg", "style/x.svg"]))
+        put("r2/draft/A/layout.svg", self.svg(d, 1)); put("r2/layout/layout.svg", self.svg(d, 1)); self.assertEqual(bad(), ""); os.utime(d / "r2/draft/A/layout.svg", (time.time() + 5,) * 2); self.assertIn("又改了构图草稿", bad())  # 从草稿装配是正常的
+
+    def test_any_change_is_seen(self):
+        """只改一处外观，不管改的是哪种属性，整图没跟上都要拦下；装进去就一致。"""
+        d, put = self.make("D2"); deliver.new_round("D2"); f, c = d / "r2/draft/A/layout.svg", d / "r2/components/a/component.svg"; was = self.comp("a")
+        for a, b in (('r="6"', 'r="6" stroke-dasharray="1 1"'), ('r="6"', 'r="6" fill-opacity=".5"'), ("#28c", "#29c"), ('offset="0"', 'offset="0" stop-opacity=".5"'), ('id="g"', 'id="g" x2="0" y2="1"'), ('font-size="4"', 'font-size="5"'), (">a<", ">z<"), ("<circle", '<g opacity=".5"/><circle')):
+            core.write_atomic(c, was.replace(a, b).encode()); self.assertIn("只更新了一边", "".join(deliver.problems(d)), b); self.assertIn("a 不是同一版", deliver.behind(d)); self.assertEqual(deliver.place("D2")[1], ["a"]); self.assertEqual(deliver.problems(d), [], b)
+        s = f.read_bytes()
+        for a, b, word in ((b'r="6"', b'r="7"', "只更新了一边"), (b'data-comp="-"', b'data-comp="-" opacity=".3"', "透明度"), (b"</defs>", b"</defs><path/>", "只更新了一边"), (b'<g id="a"', b'<g id="q"', "没有 <g id="), (b'<rect width="60"', b'<style>text{fill:red}</style><rect width="60"', "标签名"), (b'<g id="b"', b'<g id="b" stroke="red"', "只更新了一边"), (b'8 20 20">', b'8 20 20"><path d="M0 0h9"/>', "另画了图形")):
+            self.assertIn(a, s); core.write_atomic(f, s.replace(a, b, 1)); self.assertIn(word, "".join(deliver.problems(d)), b)  # 只改整图
+        core.write_atomic(f, s.replace(b'<rect width="60"', b'<style>.k{fill:red} @media all{.m text.n{fill:red}}</style><rect width="60"', 1)); self.assertEqual(deliver.problems(d), [])
+
+    def test_round_place_deliver(self):
+        d, put = self.make("D3"); (d / "r1/deliver.json").unlink(); code, r = fig("deliver", "D3", "--what", "第一版"); self.assertEqual(code, 0, r); self.assertEqual((r["changed"], r["figure_changed"]), (["a", "b"], True)); self.assertEqual([Path(p).is_file() for p in r["pictures"]], [True, True])
+        code, r = fig("deliver", "D3", "--what", "把 a 改成红色"); self.assertEqual(code, 1); self.assertIn("一模一样", r["missing"][0])  # 说改了，其实没改
+        time.sleep(1.1); core.feedback_add("D3", "a 太小", "a"); self.assertRaisesRegex(core.FigError, "之前交付的", core.feedback_set, "D3", 1, "done", "放大了"); self.assertEqual(fig("round", "D3")[0], 0); self.assertEqual(deliver.problems(d), []); old = self.svg(d, 1)
+        for n in (7, 8): put("r2/components/a/component.svg", self.comp("a", n)); self.assertEqual(fig("deliver", "D3", "--what", "放大")[0], 1); self.assertEqual(deliver.place("D3")[1], ["a"])  # 同一轮改两稿
+        s = self.svg(d); self.assertIn('data-box="5 8 20 20"', s); self.assertIn('data-gap="item"', s); self.assertNotIn("ns0", s); self.assertEqual(self.svg(d, 1), old)
+        self.assertIn("还没交付", "".join(core.gate("D3", 6))); code, r = fig("deliver", "D3", "--what", "a 放大"); self.assertEqual((code, r["changed"]), (0, ["a"])); self.assertNotIn("交付", "".join(core.gate("D3", 6))); core.feedback_set("D3", 1, "done", "放大了")
+        put("r2/components/b/component.svg", self.comp("b", 9)); self.assertIn("交付之后图又改了", "".join(core.gate("D3", 6))); core.write_atomic(d / "content_card.md", b"# card\n"); self.assertRaisesRegex(core.FigError, "不能记确认", core.confirm, "D3", "components", "好", ["r2/components"])
+        deliver.place("D3"); deliver.record(d, "b 也放大", ["b"]); self.assertEqual(serve.review(d, False)["last"], "第 2 轮改了：a 放大；b 也放大（改过的组件：a、b）"); self.assertEqual(serve.review(d, False)["behind"], "")
+
+    def test_author_choice(self):
+        """作者选了哪种画法，整图就要放哪种，以后各轮沿用；没选之前不能算改完。"""
+        d, put = self.make("D4"); bad = lambda: "".join(deliver.problems(d)); wait = lambda: deliver.wanted(d, core.current_round(d))["a"][1]
+        deliver.new_round("D4"); (d / "r2/components/a/component.svg").unlink(); put("r2/components/a/A/component.svg", self.comp("a")); put("r2/components/a/B/component.svg", self.comp("a", 3)); self.assertEqual((bad(), wait()), ("", True)); deliver.record(d, "a 出两种")
+        core.feedback_add("D4", "a 换个画法", "a"); self.assertRaisesRegex(core.FigError, "等作者选", core.feedback_set, "D4", 1, "done", "换了")
+        core.confirm("D4", "components", "a 用 B", ["r2/components/a/B/component.svg", "r2/components/b/component.svg"]); self.assertFalse(wait()); self.assertIn("作者选的画法是 a B", bad()); self.assertIn("放的是别的", "".join(core.gate("D4", 8)) + bad())
+        self.assertEqual(deliver.place("D4")[1], ["a"]); self.assertEqual(bad(), ""); time.sleep(1.1); deliver.record(d, "换成 B"); core.feedback_set("D4", 1, "done", "换成 B")  # 同一轮里就能改完
+        deliver.new_round("D4"); put("r3/components/a/B/component.svg", self.comp("a", 4)); self.assertFalse(wait()); self.assertIn("只更新了一边", bad()); deliver.place("D4"); self.assertEqual(bad(), ""); self.assertIn('data-comp="B"', self.svg(d, 3)); deliver.place("D4", ["a=A"]); self.assertIn("放的是别的", bad())  # 改了内容还是那一种
+        put("r3/components/a/C/component.svg", self.comp("a", 2)); self.assertTrue(wait()); self.assertEqual(bad(), ""); deliver.record(d, "加了 C"); self.assertTrue(wait()); time.sleep(1.1); serve.save_answers(d, {"round": 3, "submitted": True, "items": [{"id": "a", "cand": "B", "verdict": "要改"}]}); self.assertFalse(wait()); self.assertIn("作者选的画法是 a B", bad())  # 又出新画法才重新等
+        deliver.new_round("D4"); self.assertFalse(wait()); self.assertIn("作者选的画法是 a B", bad()); self.assertRaisesRegex(core.FigError, "没有画法 Z", deliver.place, "D4", ["a=Z"])
+
+    def test_page_pick(self):
+        """在审阅页点一下还不算选定，提交了才算；自己选的不会弹“有新版本”。"""
+        d = core.FIGURES / "PP1"; shutil.copytree(core.EXAMPLES / "water_cycle", d); core.write_json(d / "state.json", {**core.load_state(d), "figure": "PP1"}); s0 = serve.review(d, False)
+        pick = lambda sent: serve.save_answers(d, {"round": 2, "submitted": sent, "rev": (core.read_json(d / "answers/r2.json") or {}).get("rev", 0), "items": [{"id": "cloud", "cand": "B", "verdict": "通过"}]}); time.sleep(1.1)
+        pick(False); self.assertEqual(deliver.problems(d), []); self.assertEqual(serve.review(d, False)["behind"], s0["behind"]); pick(True); self.assertIn("作者选的画法是 cloud B", "".join(deliver.problems(d))); s1 = serve.review(d, False); self.assertIn("你选的 cloud B 还没换进整图", s1["behind"]); self.assertEqual(s1["stamp"], s0["stamp"])
+
+    def test_change_of_mind(self):
+        """作者在会话里改选画法：带原话装进去就行，不用先退回旧的。文件的修改时间不影响判断。"""
+        d = core.FIGURES / "CM1"; shutil.copytree(core.EXAMPLES / "water_cycle", d, copy_function=shutil.copyfile); core.write_json(d / "state.json", {**core.load_state(d), "figure": "CM1"}); self.assertFalse(deliver.wanted(d, 2)["cloud"][1]); deliver.new_round("CM1"); bad = lambda: "".join(deliver.problems(d))
+        f = d / "r3/components/cloud/A/component.svg"; core.write_atomic(f, f.read_bytes().replace(b"#a3b7c8", b"#93a7b8")); self.assertEqual(deliver.place("CM1")[1], ["cloud"]); self.assertEqual(bad(), "")
+        deliver.place("CM1", ["cloud=B"]); self.assertIn("--words", bad()); self.assertRaises(core.FigError, deliver.place, "CM1", ["cloud=B"], None, " "); self.assertRaises(core.FigError, deliver.place, "CM1", ["cloud"], None, "用 B")
+        time.sleep(1.1); self.assertEqual(fig("place", "CM1", "cloud=B", "--words", "云还是换成 B 吧")[0], 0); self.assertEqual(bad(), ""); self.assertEqual(core.load_state(d)["choices"][-1]["words"], "云还是换成 B 吧"); deliver.record(d, "云换成 B"); self.assertEqual(deliver.undelivered(d, None, "cloud"), "")
+
+    def test_final_needs_both_sides(self):
+        """作者选了 B、整图还是 A，不能进复核，也不能定稿。"""
+        d = make("D8"); self.assertEqual(core.gate("D8", 9), []); L = d / "r1/layout/layout.svg"; core.write_atomic(d / "r1/components/dot/component.svg", GOOD.replace("#28c", "#c22").encode()); deliver.record(d); self.assertIn("只更新了一边", "".join(core.gate("D8", 8))); self.assertRaisesRegex(core.FigError, "先不能定稿", core.confirm, "D8", "final", "定稿", ["r1/layout/layout.svg"])
+        (d / "final_x").mkdir(); os.utime(d / "final_x", (time.time() + 9,) * 2); self.assertEqual(deliver.behind(d), "")  # 已定稿、之后没动的不提醒
+
+    def test_outside_style(self):
+        """外层的样式碰得到组件就要发现，碰不到就放行。"""
+        d, put = self.make("D9"); deliver.new_round("D9"); f = d / "r2/draft/A/layout.svg"; was = f.read_text(encoding="utf-8"); bad = lambda: "".join(deliver.problems(d)); css = lambda x, y="": core.write_atomic(f, was.replace("<rect", f"<style>{x}</style><rect", 1).replace('<g id="a"', f'<g id="a" {y}').encode())
+        for x, y in ((".label text{fill:red}", ""), ("svg{font-family:Arial}", ""), ("text{font-family:Arial}", ""), (".k{fill:red}", ""), ("/* path{fill:red} */", "")): css(x, y); self.assertEqual(bad(), "", x)
+        for x, y, word in (("text{fill:red}", "", "标签名"), ("#a circle{r:1}", "", "标签名"), (".p text{fill:red}", 'class="p"', "标签名"), ("*{stroke:red}", "", "只更新了一边"), (".p{opacity:.3}", 'class="p"', "透明度"), ("#a{display:none}", "", "隐藏"), (".p{fill:red}", 'class="p"', "只更新了一边"), ("", 'font-weight="bold"', "只更新了一边"), ("", 'text-anchor="end"', "只更新了一边")): css(x, y); self.assertIn(word, bad(), x + y)
+        deliver.place("D9"); self.assertEqual(bad(), "")
+        core.write_atomic(f, was.replace('data-box="5 8 20 20"', 'data-box="1 2 30 30"').encode()); self.assertIn("只更新了一边", bad()); self.assertEqual(deliver.place("D9")[1], ["a"]); self.assertIn("translate(1.0000 2.0000) scale(1.500000)", self.svg(d))  # 挪框就跟着挪
+        put("r2/components/a/component.svg", self.comp("a", more="<style>*{stroke-linejoin: round}</style>")); deliver.place("D9"); self.assertIn('stroke-linejoin="round"', self.svg(d)); self.assertEqual(bad(), "")
+
+    def test_drop_and_same(self):
+        d, put = self.make("D5"); deliver.new_round("D5"); no = lambda word, x: self.assertRaisesRegex(core.FigError, word, deliver.deliver, "D5", "去掉 b", [x]); no("还有 b", "b=不要"); shutil.rmtree(d / "r2/components/b"); no("整图里还有 b", "b=不要"); no("从来没有", "bbb=不要"); no("作者原话", "b"); self.assertRaises(core.FigError, deliver.deliver, "D5", " ")
+        put("r2/draft/A/layout.svg", re.sub(r'<g id="b".*</g></g></g>', "", self.svg(d), flags=re.S)); code, r = fig("deliver", "D5", "--what", "去掉 b", "--drop", "b=不要 b 了"); self.assertEqual(code, 0, r); deliver.new_round("D5"); self.assertEqual((sorted(deliver.comps(d, 3)), deliver.problems(d)), (["a"], []))
+        time.sleep(1.1); core.feedback_add("D5", "图注改一下"); self.assertEqual(fig("deliver", "D5", "--what", "图注")[0], 1); code, r = fig("deliver", "D5", "--what", "图注", "--same", "只改图注"); self.assertEqual((code, r["same"]), (0, "只改图注")); core.feedback_set("D5", 1, "done", "改了图注")
+        put("r3/components/b/component.svg", self.comp("b")); self.assertEqual(deliver.dropped(d), {}); self.assertIn("没有 <g id=", "".join(deliver.problems(d)))  # 又加回来就不再算去掉
+
+    def test_place(self):
+        d, put = self.make("D6"); deliver.new_round("D6"); f = d / "r2/draft/A/layout.svg"; keep = f.read_bytes(); no = lambda word, *a: (self.assertRaisesRegex(core.FigError, word, deliver.place, "D6", a), self.assertEqual(f.read_bytes(), keep)); no("没有组件 zz", "zz")
+        put("r2/components/a/component.svg", self.comp("a", more="<style>.q{fill:red}</style>")); no("<style>"); put("r2/components/a/component.svg", "<svg"); no("不是合法"); self.assertIn("暂时读不出来", deliver.behind(d)); self.assertIn("暂时读不出来", serve.review(d, False)["behind"])
+        put("r2/components/a/component.svg", self.comp("a", box="0 0 40 20")); deliver.place("D6"); self.assertIn('data-view="0 0 40 20"', self.svg(d)); self.assertIn('"translate(5.0000 13.0000) scale(0.500000)"', self.svg(d))  # 画幅变了，按框重新放
+        (d / "r2/components/b/component.svg").unlink(); buf = d / "r2/components/b/image.png"; shutil.copyfile(core.EXAMPLES / "water_cycle/r2/layout/qa/render.png", buf) if (core.EXAMPLES / "water_cycle/r2/layout/qa/render.png").is_file() else buf.write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + (20).to_bytes(4, "big") * 2); self.assertEqual(deliver.place("D6")[1], ["b"]); self.assertEqual(deliver.problems(d), [])
+        inner = '<g id="a"><path d="M1 1h{}"/><text x="1" y="9">里面</text></g>'  # 以前手工放的：对得上就换，标签留下；对不上就要 data-box
+        put("r2/components/a/component.svg", f'<svg {NS} viewBox="0 0 20 20">{inner.format(5)}</svg>'); hand = lambda g: put("r2/draft/A/layout.svg", re.sub(r'<g id="a".*?(?=<g id="b")', g, self.svg(d), flags=re.S)); hand(inner.format(5).replace("</g>", '<text x="1" y="15">标签</text></g>')); self.assertIn("没法核对", "".join(deliver.problems(d)))
+        self.assertEqual(deliver.place("D6")[1:], (["a"], ["标签"], [])); self.assertEqual(self.svg(d).count("里面"), 1); self.assertEqual(deliver.problems(d), []); hand(inner.format(6)); keep = f.read_bytes(); no("data-box")
+        put("r2/draft/B/layout.svg", self.figure("a", "b")); self.assertRaisesRegex(core.FigError, "--in", deliver.place, "D6"); self.assertEqual(deliver.place("D6", (), "B")[1::2], (["a", "b"], ["占位"]))
+
+    def test_new_composition(self):
+        d, put = self.make("D7"); new, fr, cr = deliver.new_round("D7", True); self.assertEqual((fr, cr, (new / "draft").exists()), (None, 1, False)); self.assertIn("没有整图", "".join(deliver.problems(d)))
+        for k in "AB": put(f"r2/draft/{k}/layout.svg", self.figure("a", "b"))
+        self.assertEqual((deliver.problems(d), [v["id"] for v in serve.review(d, False)["versions"]][-2:]), ([], ["r2A", "r2B"])); self.assertIn("几版整图等作者选", "".join(core.gate("D7", 4)) + "几版整图等作者选"); shutil.rmtree(d / "r2/draft/B"); self.assertIn("还没用 place", "".join(deliver.problems(d)))  # 几案比较时可以占位，只剩一案就要装上
+
+    def test_place_in_example(self):
+        d = core.FIGURES / "PL1"; shutil.copytree(core.EXAMPLES / "water_cycle", d); core.write_json(d / "state.json", {**core.load_state(d), "figure": "PL1"}); deliver.new_round("PL1"); self.assertEqual(deliver.problems(d), [])
+        f, done, *_ = deliver.place("PL1", ["cloud=B"]); s = f.read_text(encoding="utf-8"); self.assertEqual((done, s.count('id="cloud"'), s.count(">Condensation<")), (["cloud"], 1, 1)); self.assertTrue(deliver.same(f, "cloud", d / "r3/components/cloud/B/component.svg")); self.assertIn("作者选的画法是 cloud A", "".join(deliver.problems(d)))
+        core.write_atomic(d / "r3/components/sea/component.svg", (d / "r3/components/sea/component.svg").read_bytes().replace(b"#8fd0e6", b"#9fd8ea")); deliver.place("PL1"); self.assertEqual(deliver.problems(d), []); self.assertIn("#9fd8ea", f.read_text(encoding="utf-8"))  # 只改渐变色
 
 
 class Server(unittest.TestCase):
@@ -313,15 +433,15 @@ class Server(unittest.TestCase):
     def test_pages(self):
         for p in ("/", "/S1/"): self.assertEqual(self.ask(p)[0], 200)
         self.assertEqual(self.ask("/S1")[0], 302); self.assertEqual(self.ask("/nope/")[0], 404); d = json.loads(self.ask("/S1/api/review")[1]); self.assertEqual((d["versions"][0]["label"], d["components"][0]["id"], d["card"]), ("第 1 版", "dot", "# card\n"))
-        self.assertEqual(self.ask("/S1/file/" + d["versions"][0]["file"]), (200, GOOD.encode())); self.assertIn("S1", [f["id"] for f in json.loads(self.ask("/api/list")[1])])
+        self.assertEqual(self.ask("/S1/file/" + d["versions"][0]["file"]), (200, placed())); self.assertIn("S1", [f["id"] for f in json.loads(self.ask("/api/list")[1])])
         self.assertEqual(self.ask("/", host="evil.example")[0], 403)
 
     def test_only_picked_draft(self):
         d = core.new("S2", "选构图", 60, 40)
         for x in "AB": core.write_atomic(d / f"r1/draft/{x}/layout.svg", GOOD.encode())
         core.write_atomic(d / "content_card.md", b"# card\n"); shown = lambda: [v["label"] for v in json.loads(self.ask("/S2/api/review")[1])["versions"]]
-        self.assertEqual(shown(), ["方案 A", "方案 B"]); core.confirm("S2", "content", "用 A", ["content_card.md", "r1/draft/A/layout.svg"]); self.assertEqual(shown(), ["方案 A"])
-        core.write_atomic(d / "r1/layout/layout.svg", GOOD.encode()); self.assertEqual(shown(), ["第 1 版"]); core.write_atomic(d / "r2/draft/A/layout.svg", GOOD.encode()); self.assertEqual(shown(), ["第 1 版", "第 2 轮方案 A"]); core.write_atomic(d / "r2/draft/B/layout.svg", GOOD.encode()); core.confirm("S2", "content", "用 A", ["content_card.md", "r2/draft/A/layout.svg"]); self.assertEqual(shown(), ["第 1 版", "第 2 轮方案 A"])
+        self.assertEqual(shown(), ["方案 A", "方案 B"]); confirm("S2", "content", "用 A", ["content_card.md", "r1/draft/A/layout.svg"]); self.assertEqual(shown(), ["方案 A"])
+        core.write_atomic(d / "r1/layout/layout.svg", GOOD.encode()); self.assertEqual(shown(), ["第 1 版"]); core.write_atomic(d / "r2/draft/A/layout.svg", GOOD.encode()); self.assertEqual(shown(), ["第 1 版", "第 2 轮方案 A"]); core.write_atomic(d / "r2/draft/B/layout.svg", GOOD.encode()); confirm("S2", "content", "用 A", ["content_card.md", "r2/draft/A/layout.svg"]); self.assertEqual(shown(), ["第 1 版", "第 2 轮方案 A"])
 
     def test_traversal(self):
         for p in ("../../secret.svg", "..%2f..%2fsecret.svg", "..%5c..%5csecret.svg", "r1/../../../secret.svg", "/" + str(TMP / "secret.svg"), str(TMP / "secret.svg").replace("\\", "/"), "state.json", "content_card.md", "r1", ""):

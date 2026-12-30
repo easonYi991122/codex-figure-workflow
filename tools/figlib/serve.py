@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from . import core, refs, render
+from . import core, deliver, refs, render
 from .core import Conflict, EXAMPLES, HELPER, ROOT, FigError, all_figures, comp_round, current_round, dirs, figdir, load_state, main_file, now, read_json, rounds, status, write_json
 from .render import heartbeat, inside, job_files, run_job
 
@@ -47,9 +47,9 @@ def review(d, example):
     try: card = (d / "content_card.md").read_text(encoding="utf-8-sig")
     except OSError: card = ""
     data = {"id": d.name, "figure": st.get("title") or d.name, "example": example, "size": f"{st.get('width_mm', '?'):g} × {st.get('height_mm', '?'):g} mm" if "width_mm" in st else "", "round": current_round(d), "comp_round": cr,
-            "versions": [{"id": i, "label": l, "file": ref(p)} for i, l, p in versions(d)], "feedback": [f for f in fb if isinstance(f, dict)] if isinstance(fb, list) else [],
+            "versions": [{"id": i, "label": l, "file": ref(p)} for i, l, p in versions(d)], "behind": deliver.behind(d), "last": deliver.last_change(d), "feedback": [f for f in fb if isinstance(f, dict)] if isinstance(fb, list) else [],
             "components": [{**c, "cands": [{**a, "file": ref(a["file"])} for a in c["cands"]]} for c in components(d)], "card": card}
-    data["stamp"] = hashlib.sha256(json.dumps([data, seen], ensure_ascii=False).encode()).hexdigest()[:16]  # 不含作者自己的答案
+    data["stamp"] = hashlib.sha256(json.dumps([{**data, "behind": ""}, seen], ensure_ascii=False).encode()).hexdigest()[:16]  # 不含作者自己的答案
     data["answers"] = read_json(d / "answers" / f"r{cr}.json") if cr else None
     return data
 

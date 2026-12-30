@@ -1,7 +1,9 @@
 {
  "svg": "examples/water_cycle/r2/layout/layout.svg",
- "svg_sha256": "ed378f51c10e612894c89c6eff8b3daec4c145685da66c88089192947144f945",
+ "svg_sha256": "936b28feac3ec08b88bfca13a8cbb59fc18059873890f6318be06f0663d52def",
  "no_gap": false,
+ "dpi": 600,
+ "png_sha256": "0cd12e6e4e75276b977512edc525eb5c7a9c1690f721f8529911d41dd4c0e782",
  "ok": true,
  "canvas_mm": [
   180,
