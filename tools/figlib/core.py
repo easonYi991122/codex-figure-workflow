@@ -430,10 +430,10 @@ def _freeze(fig, d, svg, write_pptx):
         for f in (svg, png, d / "content_card.md", d / "state.json"): shutil.copyfile(f, tmp / f.name)
         q = need_json(png.parent / "measure.json")  # 复制的这一刻有没有别的命令正在换文件
         if (sha256(tmp / svg.name), sha256(tmp / png.name)) != (q.get("svg_sha256"), q.get("png_sha256")): raise FigError("定稿时文件正在变，等别的命令跑完再试")
-        write_pptx(tmp / svg.name, tmp / png.name, tmp / f"{fig}.pptx")
+        ppt = write_pptx(tmp / svg.name, tmp / f"{fig}.pptx")
         st = load_state(d)
         write_json(tmp / "manifest.json", {"figure": fig, "title": st.get("title", ""), "round": current_round(d), "at": now(),
-                   "files": {p.name: sha256(p) for p in sorted(tmp.iterdir())}, "test": any(c.get("by") != "author" for c in st["confirmations"])})
+                   "pptx": ppt, "files": {p.name: sha256(p) for p in sorted(tmp.iterdir())}, "test": any(c.get("by") != "author" for c in st["confirmations"])})
         replace(tmp, out)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True); raise

@@ -14,7 +14,7 @@
 | 7 | 装配，脚本测量 | `layout`，`fig.py check` | `r<n>/layout/` |
 | 8 | 查错、科学复核，两个新子代理 | `figure-check`、`science-check` | `r<n>/check/` |
 | 9 ★ | 作者看整图 | 作者 | `confirm … final` |
-| 10 | 冻结，转 PPT，记经验 | 主控，`fig.py freeze`，`learn` | `final_<日期>/` |
+| 10 | 冻结，转可编辑的 PPT，记经验 | 主控，`fig.py freeze`，`learn` | `final_<日期>/` |
 
 ## 0 一次性准备
 整个项目做一次。从 `workflow/templates/project.md` 复制一份到 `library/local/project.md` 填写：目标期刊、单栏和双栏宽、最大高度、最小字号、文件格式、AI 制图规定（附网址和日期）、语言。风格按 `workflow/learning.md` 从参考里挑，写进 `library/local/style.md`。作者急着开画可以先用默认，看过第一件组件再定。
@@ -62,7 +62,11 @@ NO_GO 时把问题逐个问作者，改好后重新核验。
 作者明确说定稿，才记 `final` 确认。之后内容卡、科学要求或整图再变，确认自动作废。
 
 ## 10 冻结
-`python tools/fig.py gate <图号> 10`，然后 `python tools/fig.py freeze <图号>`。告诉作者文件在哪、哪些没检查（例如 PPT 没在 PowerPoint 里比对）。再按 `workflow/learning.md` 列出最多 3 条经验请作者定。
+`python tools/fig.py gate <图号> 10`，然后 `python tools/fig.py freeze <图号>`。告诉作者文件在哪、PPT 里哪些能改哪些是图片（照命令给的话说）、哪些没检查（例如 PPT 没在 PowerPoint 里比对）。再按 `workflow/learning.md` 列出最多 3 条经验请作者定。
+
+**作者要图片或 PPT，没定稿也可以给。** PNG 用已交付那一版的 `qa/render.png`；PPT 只用这条命令出，写到 `r<n>/export/`：
+`python tools/fig.py pptx figures/<图号>/r<n>/<整图目录>/layout.svg figures/<图号>/r<n>/export/<图号>.pptx`，要带讲稿就加 `--notes <文字文件>`。
+它把每个图形、每处文字都转成 PowerPoint 原生的，能逐个选中、改色、改形。**不自己拼 PPT，不把整图或去掉文字的底图贴进去**，那样作者改不了图形。命令列出“只能放成图片”的，原样告诉作者；作者想改的正好在里面，就让 `component` 换成 PowerPoint 有的画法再导出。
 
 ## 请作者看图
 0. 先照 `AGENTS.md` 的“每次改动都要交付”做完，最后运行 `fig.py reply <图号>`，把它给的那段和链接放进最后一条回复。审阅页顶上如果提示还在改或两边不是同一版，说明没交付好，先补齐。组件有几种画法时，告诉作者：整图上方的“画法”可以切换，在“组件”页点选哪种，旁边的整图也跟着换。告诉作者怎么放大：整图点“放大看”，组件点图；滚轮缩放，按住拖动，Esc 退出。

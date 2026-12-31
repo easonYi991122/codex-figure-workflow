@@ -99,7 +99,7 @@ async function mask(svg, i, kind, w, h) {
   const px = d => [Math.max(1, Math.round(v.width * d)), Math.max(1, Math.round(v.height * d))], [W, H] = px(job.dpi / 25.4), [w, h] = px(job.ppmm);
   if (W * H > 8e7) throw Error(`要画 ${W}×${H} 像素，太大了，请调低 --dpi`);
   if (job.gap && w * h > 2e7) throw Error(`画布 ${v.width}×${v.height} mm 太大，量不了间距。viewBox 的单位应当是 mm`);
-  const full = await raster(src, W, H); full.x.fillStyle = '#fff'; full.x.fillRect(0, 0, W, H); full.draw();
+  const full = await raster(src, W, H); if (!job.clear) { full.x.fillStyle = '#fff'; full.x.fillRect(0, 0, W, H) } full.draw();  // clear：背景透明，给 PPT 里的小图片用
   await post('render.png', await full.c.convertToBlob({type: 'image/png'}));
   const live = document.importNode(src, true); live.style.display = 'block'; document.body.append(live); live.getBoundingClientRect(); await document.fonts.ready;
   const ids = {}; for (const e of [live, ...live.querySelectorAll('[id]')]) if (e.id) ids[e.id] = (ids[e.id] || 0) + 1;

@@ -78,12 +78,12 @@ def cmd_zoom(a):
 
 
 def cmd_pptx(a):
-    from figlib.check import render_png
-    from figlib.pptx import write_pptx
-    core.safe_out(a.out, a.svg, kinds=(".pptx",))
-    with tempfile.TemporaryDirectory() as t:
-        png = Path(t) / "p.png"; render_png(a.svg, png); w, h = write_pptx(a.svg, png, a.out)
-    return {"ok": True, "out": a.out, "size_mm": [w, h]}, f"写好了：{a.out}（{w:g} × {h:g} mm）", 0
+    from figlib.pptx import told, write_pptx
+    core.safe_out(a.out, a.svg, *([a.notes] if a.notes else []), kinds=(".pptx",))
+    try: notes = Path(a.notes).read_text(encoding="utf-8-sig") if a.notes else None
+    except (OSError, UnicodeDecodeError): raise FigError(f"读不到 {a.notes}")
+    r = write_pptx(a.svg, a.out, notes)
+    return {"ok": True, "out": a.out, **r}, f"写好了：{a.out}\n{told(r)}", 0
 
 
 def cmd_feedback(a):
@@ -159,8 +159,9 @@ def cmd_reply(a):
 
 
 def cmd_freeze(a):
-    out = core.show(core.freeze(a.figure))
-    return {"ok": True, "dir": out}, f"定稿了：{out}/", 0
+    from figlib.pptx import told
+    d = core.freeze(a.figure); out = core.show(d); r = core.read_json(d / "manifest.json")["pptx"]
+    return {"ok": True, "dir": out, "pptx": r}, f"定稿了：{out}/\nPPT 里 {told(r)}", 0
 
 
 def cmd_demo(a):
@@ -191,7 +192,7 @@ def parser():
     cmd("sheet", cmd_sheet, "带编号的拼图", ("out", {}), ("items", dict(nargs="+", help="svg 或 png")))
     box = lambda s: [float(x) for x in s.split(",")] if s.count(",") == 3 else float("x")
     cmd("zoom", cmd_zoom, "放大几处看谁在前谁在后；不写 --at 就出带坐标格的整件图", ("svg", {}), ("out", dict(help="输出 png")), ("--at", dict(type=box, action="append", metavar="左,上,宽,高", help="左上角的位置和框的宽、高（不是右下角），单位照坐标格，可以写多次；左边是负数写成 --at=-1,2,3,4")))
-    cmd("pptx", cmd_pptx, "转成一页 PPTX", ("svg", {}), ("out", {}))
+    cmd("pptx", cmd_pptx, "转成一页 PPTX，图形和文字都能在 PowerPoint 里改", ("svg", {}), ("out", {}), ("--notes", dict(help="放进演讲者备注的文字文件")))
     fb = sub.add_parser("feedback", help="作者意见").add_subparsers(dest="what", required=True, metavar="add|set|list")
     cmd("add", cmd_feedback, "记一条作者原话", fig, ("--text", dict(required=True)), ("--comp", dict(help="组件 id")), ("--fx", num), ("--fy", num), ("--mm", dict(type=pair, help="X,Y")), ("--round", dict(type=int)), to=fb)
     cmd("set", cmd_feedback, "改一条意见的状态和回复", fig, ("n", dict(type=int)), ("--status", dict(required=True, choices=("open", "done", "wont"))), ("--reply", {}), to=fb)

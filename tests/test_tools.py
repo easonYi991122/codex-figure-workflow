@@ -19,6 +19,7 @@ BAD["hostile"] = GOOD.replace("<svg ", f"<svg {H} ").replace("</svg>", f'<h:meta
     f'@import "{X}2";', f".a{{fill:url('{X}3')}}", f'.b{{background:image-set("{X}4" 1x)}}', f".c{{background:u\\72l({X}5)}}", f"@\\69mport '{X}6';")) + "</svg>")
 SAFE = GOOD.replace("<text", '<style>@namespace url(http://www.w3.org/2000/svg); .a{fill:url(#g)} .b{background:url("data:image/png;base64,AA/@import+http")} .c{background:image-set(url("data:image/png;base64,AA") 1x type("image/png"))}</style><text')
 BAD["more"] = f'<svg {NS} viewBox="0 0 60 40" font-family="Arial" font-size="4"><text id="a" data-gap="item" x="5" y="8">Big <tspan font-size="1">tiny</tspan></text><text id="s" data-gap="item" x="5" y="16">CO<tspan font-size="1.5" baseline-shift="sub">2</tspan></text><text id="b" data-gap="item" x="55" y="24">Loose<tspan x="5" dy="0">in</tspan></text><text id="c" data-gap="item" x="5" y="32"><tspan font-family="No Such Font">zz</tspan> ok</text><text id="d" data-gap="item" x="30" y="70" transform="scale(1 .5)">flat</text><circle data-gap="itme" id="typo" cx="50" cy="8" r="3"/></svg>'
+MIXED = GOOD.replace("<text", '<defs><mask id="m"><rect x="40" y="2" width="10" height="5" fill="#fff"/></mask></defs><g id="veil"><rect x="40" y="2" width="15" height="10" fill="#728" mask="url(#m)"/></g><text')  # 圆和字能改，蒙版的那块只能是图片
 BAD["huge"] = GOOD.replace('viewBox="0 0 60 40"', 'viewBox="0 0 6000 4000"')
 JOBS, HELPER, PORT = {}, None, None
 
@@ -48,7 +49,7 @@ def dump(path):
 def setUpModule():
     global HELPER, PORT
     core.write_atomic(core.TEMPLATE, "# 内容卡\n- 说明什么：\n".encode()); shutil.copytree(HERE.parent / "examples", TMP / "examples", ignore=shutil.ignore_patterns("answers"))
-    for n, s in {"good": GOOD, "safe": SAFE, **BAD}.items(): (TMP / f"{n}.svg").write_text(s, encoding="utf-8")
+    for n, s in {"good": GOOD, "safe": SAFE, "mixed": MIXED, **BAD}.items(): (TMP / f"{n}.svg").write_text(s, encoding="utf-8")
     ex = ThreadPoolExecutor(6); broken = {"FIG_BROWSER": sys.executable}  # 命令自己要是去开浏览器就会失败
     JOBS["no_helper"] = fig("check", TMP / "good.svg", TMP / "q0", **broken)  # 助手还没开
     HELPER = subprocess.Popen([sys.executable, str(TOOLS / "fig.py"), "serve", "--port", "0"], stdout=subprocess.PIPE, text=True, encoding="utf-8", env=os.environ); unittest.addModuleCleanup(stop_helper)
@@ -56,7 +57,7 @@ def setUpModule():
     go = lambda k, *a, **e: JOBS.__setitem__(k, ex.submit(fig, *a, **e))
     go("known", "check", HERE / "gap_known.svg", TMP / "known"); go("good", "check", TMP / "good.svg", TMP / "ok"); go("safe", "check", TMP / "safe.svg", TMP / "safe", "--dpi", 200); go("queued", "check", TMP / "good.svg", TMP / "q1", **broken)
     for n in BAD: go(n, "check", TMP / f"{n}.svg", TMP / n, "--dpi", 300, *(["--no-gap"] if n == "text" else []))
-    go("pptx", "pptx", TMP / "good.svg", TMP / "o.pptx"); go("sheet", "sheet", TMP / "s.png", TMP / "good.svg", TMP / "covered.svg", **broken)
+    (TMP / "note.txt").write_text("第一句\n\n第二句 <a&b>", encoding="utf-8"); go("pptx", "pptx", TMP / "mixed.svg", TMP / "o.pptx", "--notes", TMP / "note.txt", **broken); go("sheet", "sheet", TMP / "s.png", TMP / "good.svg", TMP / "covered.svg", **broken)
     d = core.new("P1", "恶意图", 60, 40)  # 审阅页用真浏览器打开一次
     core.write_atomic(d / "r1/layout/layout.svg", HOSTILE_PAGE.encode()); JOBS["page"] = ex.submit(dump, "/P1/")
     ex.shutdown(wait=False)
@@ -162,8 +163,7 @@ with render._browser(sys.argv[1:]) as alive:
         Image.new("RGB", (4, 4), "red").save(png); raw = png.read_bytes(), fb.read_bytes(); self.assertEqual(fig("sheet", TMP / "copy.png", png)[0], 0)
         for a in (("check", d / "input/a.svg", d / "input"), ("check", d / "input/a.svg", d / "final_20260101"), ("pptx", d / "input/a.svg", d / "input/a.svg"), ("sheet", png, png), ("sheet", fb, png), ("pptx", d / "input/a.svg", fb), ("check", d / "input/a.svg", TMP / "o9", "--min", 800)): self.assertEqual(fig(*a)[0], 2, a)
         self.assertEqual(((d / "input/a.svg").read_bytes(), png.read_bytes(), fb.read_bytes()), (GOOD.encode(), *raw))
-        (TMP / "sp.svg").write_text(GOOD.replace('viewBox="0 0 60 40"', 'width = "60mm" height = "40mm" viewBox = "0 0 60 40"')); write_pptx(TMP / "sp.svg", png, TMP / "sp.pptx")
-        with zipfile.ZipFile(TMP / "sp.pptx") as z: self.assertEqual(ET.fromstring(z.read("ppt/media/image2.svg")).get("width"), "60mm")
+        (TMP / "sp.svg").write_text(GOOD.replace('viewBox="0 0 60 40"', 'width = "60mm" height = "40mm" viewBox = "0 0 60 40"')); self.assertEqual(write_pptx(TMP / "sp.svg", TMP / "sp.pptx")["size_mm"], [60, 40])
 
     def test_pptx(self):
         self.assertEqual(job("pptx")[0], 0)
@@ -174,8 +174,45 @@ with render._browser(sys.argv[1:]) as alive:
                 if n.endswith(".rels"):
                     base = Path(n).parent.parent
                     for r in ET.fromstring(z.read(n)): self.assertIn(os.path.normpath(base / r.get("Target")).replace("\\", "/"), names)
-            sl = z.read("ppt/slides/slide1.xml").decode(); self.assertIn("svgBlip", sl); self.assertIn('cx="2160000" cy="1440000"', z.read("ppt/presentation.xml").decode())
-            self.assertFalse([n for n in names if n.startswith("docProps")]); self.assertTrue(z.read("ppt/media/image1.png").startswith(b"\x89PNG"))
+            sl = z.read("ppt/slides/slide1.xml").decode(); self.assertIn('prst="ellipse"', sl); self.assertIn("<a:t>Label</a:t>", sl); self.assertIn('cx="2160000" cy="1440000"', z.read("ppt/presentation.xml").decode())
+            self.assertFalse([n for n in names if n.startswith("docProps")]); self.assertEqual(sl.count("<p:pic>"), 1); self.assertIn('name="veil', sl)
+            from PIL import Image
+            import io
+            im = Image.open(io.BytesIO(z.read("ppt/media/image1.png"))); self.assertEqual((im.mode, round(im.width / im.height)), ("RGBA", 2)); self.assertEqual(im.getpixel((im.width // 2, im.height // 2)), (0x77, 0x22, 0x88, 255))  # 只有露出来的那块，别的图形没带进来
+            self.assertIn("第二句 &lt;a&amp;b&gt;", z.read("ppt/notesSlides/notesSlide1.xml").decode())
+        self.assertEqual([p["id"] for p in job("pptx")[1]["pictures"]], ["veil"])
+
+    def shapes(self, body, extra=""):
+        from figlib.shapes import Shapes
+        q = Shapes(ET.fromstring(f'<svg {NS} xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="10 0 100 100" {extra}>{body}</svg>')); ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main", "p": "p"}
+        return q, ET.fromstring(f'<x xmlns:a="{ns["a"]}" xmlns:p="p" xmlns:r="r">{q.xml}</x>'), ns
+
+    def test_shapes_place_and_style(self):
+        off = lambda e, ns: [round(int(v) / 36000, 2) for k in ("off", "ext") for v in e.find(f".//a:{k}", ns).attrib.values()]
+        q, x, ns = self.shapes('<g id="cup" transform="translate(20 10) scale(2)"><rect id="wall" width="10" height="5" fill="#f00" fill-opacity=".5"/><path d="M0 0c0 10 10 10 10 0" fill="none" stroke="rgb(0,0,255)" stroke-width=".5" stroke-dasharray="1 .5"/></g>')
+        g = x.find("p:grpSp", ns); self.assertEqual(g.find(".//p:cNvPr", ns).get("name"), "cup"); a, b = g.findall("p:sp", ns); self.assertEqual(off(a, ns), [10, 10, 20, 10]); self.assertEqual(off(b, ns), [10, 10, 20, 15])  # 弧线按真正的高度，不按控制点
+        self.assertEqual(a.find(".//a:alpha", ns).get("val"), "50000"); self.assertEqual(b.find(".//a:ln", ns).get("w"), "36000"); self.assertEqual(b.find(".//a:ds", ns).attrib, {"d": "200000", "sp": "100000"})
+        q, x, ns = self.shapes('<style>.r{fill:#0a0} g.k rect{stroke:#00f}</style><g class="k"><rect class="r" width="9" height="9" fill="#f00" style="stroke-width:2"/></g><rect class="r" x="20" width="9" height="9"/><rect width="0" height="5"/><g display="none"><rect width="5" height="5"/></g>')
+        self.assertEqual([[c.get("val") for c in s.iterfind(".//a:srgbClr", ns)] for s in x], [["00AA00", "0000FF"], ["00AA00"]])
+
+    def test_shapes_gradient_clip_use_arrow(self):
+        q, x, ns = self.shapes('<defs><linearGradient id="a"><stop stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><linearGradient id="b" xlink:href="#a" gradientUnits="userSpaceOnUse" x1="10" x2="50"/></defs><rect x="10" y="10" width="20" height="9" fill="url(#b)"/>')
+        self.assertEqual([(s.get("pos"), s[0].get("val")) for s in x.iterfind(".//a:gs", ns)], [("0", "000000"), ("50000", "404040"), ("100000", "808080")]); self.assertEqual(x.find(".//a:lin", ns).get("ang"), "0")
+        q, x, ns = self.shapes('<clipPath id="c"><rect x="20" y="20" width="10" height="10"/></clipPath><g clip-path="url(#c)"><rect x="10" y="10" width="15" height="15"/><path d="M10 28H90" stroke="#000" fill="none"/><rect x="60" width="9" height="9"/><circle cx="25" cy="25" r="2"/></g>')
+        box = [[round(int(v) / 36000) for k in ("off", "ext") for v in e.find(f".//a:{k}", ns).attrib.values()] for e in x]; self.assertEqual(box, [[10, 20, 5, 5], [10, 28, 10, 0], [13, 23, 4, 4]]); self.assertEqual(q.pictures, [])
+        q, x, ns = self.shapes('<defs><marker id="m" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z"/></marker><circle id="d" r="2"/></defs><path d="M20 20V60" stroke="#000" fill="none" marker-end="url(#m)"/><use xlink:href="#d" x="50" y="50"/>')
+        head = x.find("p:grpSp", ns).findall("p:sp", ns)[1]; self.assertEqual([round(int(v) / 36000) for k in ("off", "ext") for v in head.find(f".//a:{k}", ns).attrib.values()], [8, 56, 4, 4]); self.assertEqual(q.count, 3)
+
+    def test_shapes_text(self):
+        q, x, ns = self.shapes('<text id="t" x="60" y="50" font-size="10" text-anchor="middle" transform="rotate(90 60 50)">H<tspan font-size="6" dy="2">2</tspan><tspan dy="-2">O</tspan> <tspan fill="#f00" font-weight="700">热</tspan></text><text font-size="5"><tspan x="20" y="10">一</tspan><tspan x="20" dy="6">二</tspan></text>', 'font-family="Arial"')
+        t = x.find("p:sp", ns); R = t.findall(".//a:r", ns); self.assertEqual("".join(r.find("a:t", ns).text for r in R), "H2O 热"); self.assertEqual(t.find(".//a:xfrm", ns).get("rot"), "5400000"); self.assertEqual(t.find(".//a:pPr", ns).get("algn"), "ctr")
+        self.assertEqual([r.find("a:rPr", ns).get("baseline") for r in R], [None, "-20000", None, None, None]); self.assertEqual((R[4].find("a:rPr", ns).get("b"), R[4].find(".//a:srgbClr", ns).get("val")), ("1", "FF0000")); self.assertEqual([len(g.findall("p:sp", ns)) for g in x.findall("p:grpSp", ns)], [2]); self.assertEqual(q.texts, 3)
+
+    def test_shapes_say_what_they_cannot(self):
+        from figlib.shapes import Shapes
+        with self.assertRaisesRegex(core.FigError, "star.*不是凸的"): self.shapes('<clipPath id="c"><path d="M0 0L50 40L90 0L50 90z"/></clipPath><g id="star" clip-path="url(#c)"><rect width="90" height="90"/></g>')
+        with self.assertRaisesRegex(core.FigError, "图案"): self.shapes('<pattern id="p"/><rect width="9" height="9" fill="url(#p)"/>')
+        q, _, _ = self.shapes('<radialGradient id="r"><stop stop-color="#fff"/><stop offset="1"/></radialGradient><ellipse cx="50" cy="50" rx="30" ry="9" fill="url(#r)"/>'); self.assertEqual(len(q.rough), 1)
 
 
 def confirm(name, *a, **k):
