@@ -55,11 +55,12 @@ def told(r):
     """给作者的话：多少能改，哪些只能是图片。"""
     a = f"{r['shapes']} 个图形和 {r['texts']} 处文字都是 PowerPoint 原生的，可以逐个改；组件是同名的组合。"
     if r["pictures"]: a += "\n只能放成图片、不能改的：" + "；".join(f"{p['id']}（{p['why']}）" for p in r["pictures"])
+    if r["missing"]: a += "\n没能放进 PPT 的（单独画出来是空白，请对照原图看看是不是少了东西）：" + "；".join(f"{p['id']}（{p['why']}）" for p in r["missing"])
     return a + "".join("\n和原图略有不同：" + x for x in r["rough"])
 
 
 def write_pptx(svg, out, notes=None):
-    """返回 {size_mm, shapes, texts, pictures: 只能放成图片的, rough: 画得不完全一样的}。notes：演讲者备注的文字。"""
+    """返回 {size_mm, shapes, texts, pictures: 只能放成图片的, missing: 没能放进去的, rough: 画得不完全一样的}。notes：演讲者备注的文字。"""
     try: root = ET.fromstring(Path(svg).read_text(encoding="utf-8-sig"))
     except ET.ParseError as x: raise FigError(f"SVG 不是合法 XML，转不了 PPT：{x}")
     try: w, h = (float(x) for x in root.get("viewBox").replace(",", " ").split()[2:4])
@@ -88,4 +89,4 @@ def write_pptx(svg, out, notes=None):
     with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
         for k, v in files.items(): z.writestr(k, v)
     write_atomic(safe_out(out, svg, kinds=(".pptx",)), b.getvalue())
-    return {"size_mm": [w, h], "shapes": q.count, "texts": q.texts, "pictures": q.pictures, "rough": sorted(q.rough)}
+    return {"size_mm": [w, h], "shapes": q.count, "texts": q.texts, "pictures": q.pictures, "missing": q.missing, "rough": sorted(q.rough)}

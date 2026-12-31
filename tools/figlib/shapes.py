@@ -1,6 +1,6 @@
 """SVG 里的每个图形转成 PowerPoint 原生形状：能单独选中、改色、拖动、编辑顶点；文字是文本框。
 带 id 的 <g> 变成同名的组合，在“选择窗格”里认得出是哪个组件。
-PowerPoint 没有的画法（蒙版、图案填充、复杂裁剪、文字沿曲线……）只把那一个元素变成小图片，写进 pictures；能改但看着会略有不同的写进 rough。认不出的写法一律当作转不了，不猜。
+PowerPoint 没有的画法（蒙版、图案填充、复杂裁剪、文字沿曲线……）只把那一个元素变成小图片，写进 pictures；能改但看着会略有不同的写进 rough，没能放进去的写进 missing。认不出的写法一律当作转不了，不猜。
 常数是在 PowerPoint 16 里实测的：放射渐变是正圆，圆心由 fillToRect（按图形算）定，100% 落在 tileRect 的角上；线性渐变按 CSS 的办法算长度；软边半径 r 的一半亮度在往里 0.87r 处。"""
 import base64, io, math, re
 import xml.etree.ElementTree as ET
@@ -151,6 +151,16 @@ def bounds(P):
                     if 0 < t < 1: o.append((1 - t) ** 3 * p[0] + 3 * t * (1 - t) ** 2 * p[1] + 3 * t * t * (1 - t) * p[2] + t ** 3 * p[3])
         cur = c[-2:]; xs.append(cur[0]); ys.append(cur[1])
     return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def mixed(B):
+    """这些外框里有没有互相重叠的。"""
+    on = []
+    for b in sorted(B):
+        on = [a for a in on if a[2] - b[0] > .05]
+        if any(min(a[3], b[3]) - max(a[1], b[1]) > .05 and min(a[2], b[2]) - b[0] > .05 for a in on): return True
+        on.append(b)
+    return False
 
 
 def flat(P):
@@ -305,7 +315,7 @@ def ramp(stops, t0, t1):
 class Shapes:
     def __init__(s, root, shoot=None):
         """shoot(svg 文本) → 只有那个元素的透明 PNG。"""
-        vb = [float(x) for x in root.get("viewBox").replace(",", " ").split()]; s.root, s.shoot, s.view = root, shoot, vb; s.n = 1; s.media, s.pictures, s.count, s.texts, s.rough = [], [], 0, 0, set()
+        vb = [float(x) for x in root.get("viewBox").replace(",", " ").split()]; s.root, s.shoot, s.view = root, shoot, vb; s.n = 1; s.media, s.pictures, s.count, s.texts, s.rough, s.missing, s.boxes = [], [], 0, 0, set(), [], []
         s.ids = {x.get("id"): x for x in root.iter() if x.get("id")}; css = re.sub(r"/\*.*?\*/", "", "".join(x.text or "" for x in root.iter() if tag(x) == "style"), flags=re.S); s.css = []
         for k, (sel, b) in enumerate((x.strip(), b) for a, b in re.findall(r"([^{};]+)\{([^{}]*)\}", css) for x in a.split(",")):
             if sel and sel[0] != "@": s.css.append(((len(re.findall("#", sel)), len(re.findall(r"[.\[:]", sel)), len(re.findall(r"(?:^|[\s>+~])[a-z]", sel)), k), re.split(r"\s*[>+~\s]\s*", sel), pairs(b)))
@@ -313,10 +323,11 @@ class Shapes:
         try: s.rem = num(s.style(root, START, [root])["font-size"])
         except Cannot as x: raise FigError(f"最外层的 <svg>：转不了{x}")
         s.xml = "".join(x for x, _ in s.inner(root, s.style(root, START, [root]), (1, 0, 0, 1, -vb[0], -vb[1]), None, 1., 0., [root]))
+        if s.count > 5000: s.rough.add(f"图形有 {s.count} 个，PowerPoint 打开和编辑会慢")
 
     def id(s):
         s.n += 1
-        if s.n > 30000: raise FigError("图形超过 3 万个，PowerPoint 会很难用：把密集的部分换成位图再导出")
+        if s.n > 300000: raise FigError("图形超过 30 万个，转不了 PPT")
         return s.n
 
     def style(s, el, st, chain):
@@ -345,39 +356,46 @@ class Shapes:
         """→ [(XML, 外框)]"""
         t = tag(el)
         if t in SKIP or t in QUIET: return []
-        keep = (s.n, len(s.media), len(s.pictures), s.count, s.texts, set(s.rough))
+        keep = (s.n, len(s.media), len(s.pictures), s.count, s.texts, set(s.rough), len(s.missing), len(s.boxes))
         try:
             st = s.style(el, st, chain)
             if st.get("display") == "none" or t not in ("g", "a", "use", "text", "switch") and st.get("visibility") in ("hidden", "collapse"): return []
             m = mul(m, s.turn(st)); a = min(1, max(0, num(st.get("opacity", 1), 1))); op *= a
             if op < .002: return []
-            for k in ("mask", "mix-blend-mode"):
-                if st.get(k, "none") not in ("none", "normal"): raise Cannot({"mask": "蒙版", "mix-blend-mode": "混合模式"}[k])
-            if st.get("filter", "none") != "none":
-                f = s.ref(st["filter"]); f = [] if f is None else list(f)
-                if len(f) != 1 or tag(f[0]) != "feGaussianBlur" or not re.fullmatch(rf"\s*{NUM}\s*", f[0].get("stdDeviation", "")): raise Cannot("滤镜")
-                soft = max(soft, float(f[0].get("stdDeviation")) * math.sqrt(abs(area(m))))
-            if st.get("clip-path", "none") != "none": clip = s.clip(st["clip-path"], el, m, clip)
-            if t in ("g", "a", "svg", "switch"):
-                if t == "svg": raise Cannot("嵌套的 svg")
-                if t == "switch":
-                    if any(c.get("systemLanguage") for c in el): raise Cannot("按语言切换的内容")
-                    c = next((c for c in el if isinstance(c.tag, str) and tag(c) not in SKIP + QUIET), None); return [] if c is None else s.walk(c, st, m, clip, op, soft, [*chain, c])
-                kids = s.inner(el, st, m, clip, op, soft, chain)
-                if a < .998 and any(min(p[2], q[2]) - max(p[0], q[0]) > .05 and min(p[3], q[3]) - max(p[1], q[1]) > .05 for i, (_, p) in enumerate(kids) for _, q in kids[:i]): s.rough.add("整组半透明的组件，里面图形重叠的地方会互相透出来：" + next((x.get("id") for x in chain[::-1] if x.get("id")), "没有名字的组"))
-                return s.group(el.get("id"), kids) if len(kids) > 1 and (el.get("id") or el.get("data-comp") is not None) else [(s.name(x, el.get("id")) if len(kids) == 1 and el.get("id") else x, b) for x, b in kids]
-            if t == "use":
-                r = s.ids.get((el.get("href") or el.get(HREF) or "")[1:])
-                if r is None or tag(r) == "symbol" or r in chain: raise Cannot("引用 symbol")
-                return s.walk(r, st, mul(m, (1, 0, 0, 1, num(el.get("x", 0), s.view[2]), num(el.get("y", 0), s.view[3]))), clip, op, soft, [*chain, r])
-            if soft and t in ("text", "image"): raise Cannot("模糊的文字或位图")
-            if t == "text": return s.text(el, st, m, clip, op, chain)
-            if t == "image": return s.image(el, m, clip, op)
-            if t in ("path", "rect", "circle", "ellipse", "line", "polyline", "polygon"): return s.shape(el, t, st, m, clip, op, soft)
-            raise Cannot(f"<{t}>")
+            out = s.draw(el, t, st, m, clip, op, soft, chain)
+            if a < .998 and mixed(s.boxes[keep[-1]:]): s.rough.add("半透明的组件或带边线的图形，重叠的地方会互相透出来：" + s.called(chain))
+            return out
         except (Cannot, ValueError, ZeroDivisionError) as x:
-            s.n, k, p, s.count, s.texts, s.rough = keep; del s.media[k:]; del s.pictures[p:]
+            s.n, k, p, s.count, s.texts, s.rough, i, j = keep; del s.media[k:], s.pictures[p:], s.missing[i:], s.boxes[j:]
             return s.picture(el, chain, str(x))
+
+    def called(s, chain): return next((x.get("id") for x in chain[::-1] if x.get("id")), tag(chain[-1]))
+
+    def draw(s, el, t, st, m, clip, op, soft, chain):
+        for k in ("mask", "mix-blend-mode"):
+            if st.get(k, "none") not in ("none", "normal"): raise Cannot({"mask": "蒙版", "mix-blend-mode": "混合模式"}[k])
+        if st.get("filter", "none") != "none":
+            f = s.ref(st["filter"]); f = [] if f is None else list(f)
+            if len(f) != 1 or tag(f[0]) != "feGaussianBlur" or not re.fullmatch(rf"\s*{NUM}\s*", f[0].get("stdDeviation", "")): raise Cannot("滤镜")
+            soft = max(soft, float(f[0].get("stdDeviation")) * math.sqrt(abs(area(m))))
+        if st.get("clip-path", "none") != "none": clip = s.clip(st["clip-path"], el, m, clip)
+        if t in ("g", "a", "svg", "switch"):
+            if t == "svg": raise Cannot("嵌套的 svg")
+            if t == "switch":
+                if any(c.get("systemLanguage") for c in el): raise Cannot("按语言切换的内容")
+                c = [c for c in el if isinstance(c.tag, str) and tag(c) not in SKIP + QUIET and not c.get("requiredExtensions")]; c = next((c for c in c if tag(c) != "foreignObject"), c[0] if c else None); return [] if c is None else s.walk(c, st, m, clip, op, soft, [*chain, c])
+            kids = s.inner(el, st, m, clip, op, soft, chain)
+            return s.group(el.get("id"), kids) if len(kids) > 1 and (el.get("id") or el.get("data-comp") is not None) else [(s.name(x, el.get("id")) if len(kids) == 1 and el.get("id") else x, b) for x, b in kids]
+        if t == "use":
+            r = s.ids.get((el.get("href") or el.get(HREF) or "")[1:])
+            if r is None or tag(r) == "symbol" or r in chain: raise Cannot("引用 symbol")
+            return s.walk(r, st, mul(m, (1, 0, 0, 1, num(el.get("x", 0), s.view[2]), num(el.get("y", 0), s.view[3]))), clip, op, soft, [*chain, r])
+        if soft and t in ("text", "image"): raise Cannot("模糊的文字或位图")
+        if t == "text" and st.get("visibility") in ("hidden", "collapse") and not len(el): return []
+        if t == "text": return s.text(el, st, m, clip, op, chain)
+        if t == "image": return s.image(el, m, clip, op)
+        if t in ("path", "rect", "circle", "ellipse", "line", "polyline", "polygon"): return s.shape(el, t, st, m, clip, op, soft)
+        raise Cannot(f"<{t}>")
 
     def turn(s, st):
         m = matrix(st.get("transform")); o = st.get("transform-origin")
@@ -459,7 +477,7 @@ class Shapes:
         if max(map(abs, box)) > 50000: raise Cannot("远远超出页面")
         ob = bounds(own); k = math.sqrt(abs(area(m))); sw = num(st.get("stroke-width", 1), math.hypot(*s.view[2:]) / math.sqrt(2), num(st["font-size"])) * k; alpha = lambda n: op * min(1, max(0, num(st.get(n, 1), 1)))
         has = lambda n: (st.get(n) or "none") not in ("none", "transparent"); cut = None
-        if clip is not None and not any(all(side(h[i - 1], b, q) > -1e-6 for i, b in enumerate(h) for q in ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]))) for h in clip): cut = clip
+        if clip is not None and not any(all(side(h[i - 1], b, q) > -1e-6 for i, b in enumerate(h) for c in P for q in zip(c[1::2], c[2::2])) for h in clip): cut = clip
         if has("stroke") and sw > 0:
             u, v = math.hypot(m[0], m[1]), math.hypot(m[2], m[3])
             if st.get("vector-effect", "none") != "none": raise Cannot("不随图缩放的线条")
@@ -502,7 +520,7 @@ class Shapes:
             many = layers(P) if fill and st.get("fill-rule", "nonzero") != "evenodd" else None
             if many and len(many) > 1 and "<a:alpha" in fill: raise Cannot("半透明的重叠路径")
             preset = f'<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst>' + ("".join(draw(q, ' stroke="0"') for q in many) + (draw(P, ' fill="none"') if line else "") if many else draw(P, "" if fill else ' fill="none"')) + "</a:pathLst></a:custGeom>"
-        s.count += 1; effect = f'<a:effectLst><a:softEdge rad="{e(3.7 * soft)}"/></a:effectLst>' if soft else ""
+        s.count += 1; s.boxes += [tuple(box)] * (2 if fill and w > .3 else 1); effect = f'<a:effectLst><a:softEdge rad="{e(3.7 * soft)}"/></a:effectLst>' if soft else ""
         return [(f'<p:sp><p:nvSpPr><p:cNvPr id="{s.id()}" name="{escape(name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x0}" y="{y0}"/><a:ext cx="{W}" cy="{H}"/></a:xfrm>{preset}{fill or "<a:noFill/>"}{ln}{effect}</p:spPr></p:sp>', box)]
 
     def markers(s, P, st, sw, k0, clip, op):
@@ -536,7 +554,7 @@ class Shapes:
 
     # ---------- 图片 ----------
     def pic(s, png, ext, box, name, a=1.):
-        s.media.append((png, ext)); x0, y0, x1, y1 = box; fade = f'<a:alphaModFix amt="{round(a * 1e5)}"/>' if a < .9995 else ""
+        s.media.append((png, ext)); s.boxes.append(tuple(box)); x0, y0, x1, y1 = box; fade = f'<a:alphaModFix amt="{round(a * 1e5)}"/>' if a < .9995 else ""
         return [(f'<p:pic><p:nvPicPr><p:cNvPr id="{s.id()}" name="{escape(name)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="img{len(s.media)}">{fade}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{e(x0)}" y="{e(y0)}"/>'
                  f'<a:ext cx="{max(1, e(x1 - x0))}" cy="{max(1, e(y1 - y0))}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>', tuple(box))]
 
@@ -556,7 +574,7 @@ class Shapes:
     def picture(s, el, chain, why):
         """转不了的元素单独画成透明小图，放回原位。"""
         if chain[0] is not s.root or any(b not in list(a) for a, b in zip(chain, chain[1:])): raise Cannot(why)  # 在 <use>、箭头里面：退到引用它的那个元素
-        name = next((x.get("id") for x in chain[::-1] if x.get("id")), tag(el)); s.pictures.append({"id": name, "why": why})
+        name = s.called(chain); s.pictures.append({"id": name, "why": why})
         if s.shoot is None: raise FigError(f"{name} 里有 PowerPoint 没有的画法（{why}）")
         from PIL import Image
         one = el
@@ -568,7 +586,7 @@ class Shapes:
                     if (y := s.ids.get(i)) is not None and y not in have: have.update(y.iter()); more.append(y); todo.append(y)
         box = ET.SubElement(one, el.tag[:el.tag.find("}") + 1] + "defs"); box.extend(more)
         im = Image.open(io.BytesIO(s.shoot(ET.tostring(one, encoding="unicode")))).convert("RGBA"); b = im.getchannel("A").getbbox()
-        if not b: s.pictures.pop(); return []  # 本来就看不见
+        if not b: s.missing.append(s.pictures.pop()); return []  # 链接的位图、网页文字会这样；也可能本来就看不见
         k = s.view[2] / im.width; f = io.BytesIO(); im.crop(b).save(f, "PNG", optimize=True); return s.pic(f.getvalue(), "png", [v * k for v in b], f"{name}（图片）")
 
     # ---------- 文字 ----------
@@ -599,7 +617,7 @@ class Shapes:
                     if cx is None: raise Cannot("只给了 y 的文字")
                     lines.append({"x": cx + dx, "y": (cy if cy is not None else lines[-1]["y"] + low[0]) + dy, "st": r, "runs": []}); low[0] = u = 0.
                 else: low[0] += dy; push(dx)
-                b = r.get("baseline-shift", "baseline"); u += {"baseline": 0, "sub": -num(q["font-size"]) / 5 - 1, "super": num(q["font-size"]) / 3 + 1}[b] if b in ("baseline", "sub", "super") else num(b, num(q["font-size"]), num(q["font-size"]))  # 和 Chrome 画的一样深
+                b = r.get("baseline-shift", "baseline"); u += {"baseline": 0, "sub": -.5, "super": .5}[b] * tall(family(r)) * num(r["font-size"]) if b in ("baseline", "sub", "super") else num(b, num(q["font-size"]), num(q["font-size"]))  # Chrome 按它自己字体行高的一半升降
                 run(c, r, u, [*ch, c]); add(c.tail, q, up)
         run(el, st, 0., chain); out = []
         for L in lines:
@@ -619,7 +637,7 @@ class Shapes:
             for n, ok in (("word-spacing", ("normal", "0", "0px")), ("text-transform", ("none",)), ("font-variant", ("normal",))):
                 if q.get(n, ok[0]) not in ok: raise Cannot(f"文字的 {n}")
             deco = (q.get("text-decoration") or "none").split(); deco = ' u="sng"' * ("underline" in deco) + ' strike="sngStrike"' * ("line-through" in deco)
-            z = num(q["font-size"]); f = next((GENERIC.get(x, x) for x in (y.strip().strip("'\"") for y in (q.get("font-family") or "Arial").split(",")) if x), "Arial"); shift = (up - base) / z / 1.5; bold = q.get("font-weight", "400") in ("bold", "bolder") or q.get("font-weight", "").isdigit() and int(q["font-weight"]) >= 600
+            z = num(q["font-size"]); f = family(q); shift = (up - base) / z / 1.5; bold = q.get("font-weight", "400") in ("bold", "bolder") or q.get("font-weight", "").isdigit() and int(q["font-weight"]) >= 600
             gap = 0 if q.get("letter-spacing", "normal") == "normal" else num(q["letter-spacing"], None, z); w += width(t, f, bold) * z + gap * len(t); small = abs(shift) > .02
             a = op * min(1, max(0, num(q.get("fill-opacity", 1), 1))); v = q.get("fill", "#000"); fill = s.paint(v, q, a, ONE, (0, 0, 1, 1), (0, 0, 1, 1)) or "<a:noFill/>"
             if (q.get("stroke") or "none") != "none" and num(q.get("stroke-width", 1), 1, 1) > 0: s.rough.add("文字的描边没有带过去")
@@ -629,7 +647,7 @@ class Shapes:
         an = L["st"].get("text-anchor", "start"); w += .02 * size; h = 1.32 * size; x = L["x"] - w * {"middle": .5, "end": 1}.get(an, 0); y -= top * size; c = at(m, x + w / 2, y + h / 2); q = [at(m, *p) for p in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]; box = min(p[0] for p in q), min(p[1] for p in q), max(p[0] for p in q), max(p[1] for p in q)
         if clip is not None and not any(all(side(g[i - 1], z, p) > -1e-6 for i, z in enumerate(g) for p in q) for g in clip): raise Cannot("文字被裁掉一部分")
         if max(map(abs, box)) > 50000: raise Cannot("远远超出页面")
-        w, h = w * k, h * k; turn = round(math.degrees(math.atan2(m[1], m[0])) * 60000) % 21600000; s.texts += 1; t = "".join(r[0] for r in R).strip()
+        w, h = w * k, h * k; turn = round(math.degrees(math.atan2(m[1], m[0])) * 60000) % 21600000; s.texts += 1; s.boxes.append(box); t = "".join(r[0] for r in R).strip()
         return [(f'<p:sp><p:nvSpPr><p:cNvPr id="{s.id()}" name="{escape("文字 " + t[:16])}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm' + (f' rot="{turn}"' if turn else "") + f'><a:off x="{e(c[0] - w / 2)}" y="{e(c[1] - h / 2)}"/><a:ext cx="{max(1, e(w))}" cy="{e(h)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
                  f'<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="{dict(middle="ctr", end="r").get(an, "l")}"/>{"".join(runs)}</a:p></p:txBody></p:sp>', box)]
 
@@ -637,13 +655,24 @@ class Shapes:
 FACES = {}
 
 
-def width(t, family, bold):
-    """文本框的宽度，只影响选框大小：有字体文件就照它量，没有就估。"""
-    key = family.lower(), int(bold)
+def family(q): return next((GENERIC.get(x, x) for x in (y.strip().strip("'\"") for y in (q.get("font-family") or "Arial").split(",")) if x), "Arial")
+
+
+def face(name, bold):
+    """本机的字体文件 → (字形表, 宽度, 每字高的单位数, 行高)；没有就是 None。"""
+    key = name.lower(), int(bold)
     if key not in FACES:
         try:
             from .check import font_faces
             if None not in FACES: FACES[None] = font_faces()
-            F = FACES[None].get({"微软雅黑": "microsoft yahei"}.get(key[0], key[0]), []); f = next((f for st, f in F if st == (key[1], 0)), F[0][1] if F else None); FACES[key] = f and (f.getBestCmap(), f["hmtx"], f["head"].unitsPerEm)
+            F = FACES[None].get({"微软雅黑": "microsoft yahei"}.get(key[0], key[0]), []); f = next((f for st, f in F if st == (key[1], 0)), F[0][1] if F else None); n = f and f["head"].unitsPerEm; FACES[key] = f and (f.getBestCmap(), f["hmtx"], n, (f["hhea"].ascent - f["hhea"].descent) / n)
         except Exception: FACES[key] = None
-    f = FACES[key]; return sum(f[1][f[0][ord(c)]][0] / f[2] if f and ord(c) in f[0] else 1 if ord(c) > 0x2e80 else .56 for c in t)
+    return FACES[key]
+
+
+def tall(name): f = face(name, False); return f[3] if f else 1.117
+
+
+def width(t, name, bold):
+    """文本框的宽度，只影响选框大小：有字体文件就照它量，没有就估。"""
+    f = face(name, bold); return sum(f[1][f[0][ord(c)]][0] / f[2] if f and ord(c) in f[0] else 1 if ord(c) > 0x2e80 else .56 for c in t)
