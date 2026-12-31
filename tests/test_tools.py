@@ -1,5 +1,5 @@
 """python -m unittest discover tests   约一分钟，一次只跑一套。要用真浏览器的几件事在开头一起并行跑。"""
-import http.client, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, zipfile
+import http.client, io, json, os, re, shutil, subprocess, sys, tempfile, threading, time, unittest, zipfile
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -206,11 +206,33 @@ with render._browser(sys.argv[1:]) as alive:
     def test_shapes_text(self):
         q, x, ns = self.shapes('<text id="t" x="60" y="50" font-size="10" text-anchor="middle" transform="rotate(90 60 50)">H<tspan font-size="6" dy="2">2</tspan><tspan dy="-2">O</tspan> <tspan fill="#f00" font-weight="700">热</tspan></text><text font-size="5"><tspan x="20" y="10">一</tspan><tspan x="20" dy="6">二</tspan></text>', 'font-family="Arial"')
         t = x.find("p:sp", ns); R = t.findall(".//a:r", ns); self.assertEqual("".join(r.find("a:t", ns).text for r in R), "H2O 热"); self.assertEqual(t.find(".//a:xfrm", ns).get("rot"), "5400000"); self.assertEqual(t.find(".//a:pPr", ns).get("algn"), "ctr")
-        self.assertEqual([r.find("a:rPr", ns).get("baseline") for r in R], [None, "-20000", None, None, None]); self.assertEqual((R[4].find("a:rPr", ns).get("b"), R[4].find(".//a:srgbClr", ns).get("val")), ("1", "FF0000")); self.assertEqual([len(g.findall("p:sp", ns)) for g in x.findall("p:grpSp", ns)], [2]); self.assertEqual(q.texts, 3)
+        self.assertEqual([r.find("a:rPr", ns).get("baseline") for r in R], [None, "-22222", None, None, None]); self.assertEqual((R[4].find("a:rPr", ns).get("b"), R[4].find(".//a:srgbClr", ns).get("val")), ("1", "FF0000")); self.assertEqual([len(g.findall("p:sp", ns)) for g in x.findall("p:grpSp", ns)], [2]); self.assertEqual(q.texts, 3)
+
+    def test_shapes_common_ways_to_write(self):
+        """别的软件常用的写法：不许悄悄丢或画错。"""
+        size = lambda t, ns: [round(int(v) / 36000, 2) for v in t.find(".//a:ext", ns).attrib.values()]
+        q, x, ns = self.shapes('<rect width="100%" height="50%"/><script/><n:view xmlns:n="other"/><rect x="40" y="20" width="20" height="10" transform="rotate(90)" style="transform-origin:50px 25px"/>'); self.assertEqual([size(t, ns) for t in x], [[100, 50], [10, 20]]); self.assertEqual(x[1].find(".//a:off", ns).attrib, {"x": str(35 * 36000), "y": str(15 * 36000)}); self.assertEqual(q.pictures, [])
+        q, x, ns = self.shapes('<text x="20" y="9" style="font: italic bold 5px/1.2 \'Arial\'">A</text><text x="20" y="9" font-size="medium" dx="7">B</text><text x="20" y="9" font-size="4">C<tspan dx="3">D</tspan></text>')
+        P = [r.attrib for r in x.iterfind(".//a:rPr", ns)]; self.assertEqual([p["sz"] for p in P], ["1417", "4535", "1134", "1134"]); self.assertEqual((P[0]["b"], P[0]["i"], P[2]["spc"], P[3].get("spc")), ("1", "1", "850", None)); self.assertEqual(x[1].find(".//a:off", ns).get("x"), str(17 * 36000))
+        q, x, ns = self.shapes('<path d="M20 5h12v10h-12z M26 9h12v10h-12z M22 7v3h2v-3z" stroke="#f00"/><path d="M50 5L55 21L41 11L59 11L45 21z"/><path d="M50 5L55 21L41 11L59 11L45 21z" fill-rule="evenodd"/><path d="M20 5h20v20h-20z M25 10v5h5v-5z"/><path d="M10 10h20v20z l-5 15h10z"/>')
+        P = [[(p.get("fill"), p.get("stroke"), len(p.findall("a:moveTo", ns))) for p in t.iterfind(".//a:path", ns)] for t in x]; self.assertEqual(P[0], [(None, "0", 2), (None, "0", 1), ("none", None, 3)]); self.assertGreater(len(P[1]), 1); self.assertEqual(P[2:], [[(None, None, 1)], [(None, None, 2)], [(None, None, 2)]])
+        q, x, ns = self.shapes('<marker id="m" markerUnits="userSpaceOnUse" markerWidth="4" markerHeight="4" refY="2" orient="auto"><path d="M0 0L4 2L0 4z" fill="context-stroke"/><rect x="9" width="9" height="9"/></marker><g transform="scale(3)"><path d="M4 5H20" fill="none" stroke="#0f0" marker-end="url(#m)"/></g>'); self.assertEqual(q.count, 2); self.assertEqual(size(x[0].findall("p:sp", ns)[1], ns), [12, 12]); self.assertEqual({c.get("val") for c in x.iterfind(".//a:srgbClr", ns)}, {"00FF00"})
+        q, x, ns = self.shapes('<radialGradient id="r" gradientUnits="userSpaceOnUse" cx="50" cy="50" r="50"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></radialGradient><path d="M10 10H90" stroke="url(#r)"/><g opacity=".5"><rect width="9" height="9"/><rect width="9" height="9"/></g>'); self.assertIsNone(x.find(".//a:path[@path]", ns)); self.assertEqual(len(q.rough), 1)
+
+    def test_shapes_picture_brings_what_it_uses(self):
+        from figlib.shapes import Shapes
+        from PIL import Image
+        got = []; f = io.BytesIO(); im = Image.new("RGBA", (100, 100)); im.putpixel((5, 5), (255, 0, 0, 255)); im.save(f, "PNG"); shoot = lambda s: got.append(ET.fromstring(s)) or f.getvalue()
+        q = Shapes(ET.fromstring(f'<svg {NS} viewBox="0 0 100 100"><defs><pattern id="p"/></defs><g id="A"><rect width="9" height="9" fill="url(#p)"/></g><use id="u" href="#A" x="40"/><text filter="url(#f)">糊</text><filter id="f"><feGaussianBlur stdDeviation="1"/></filter></svg>'), shoot)
+        self.assertEqual([p["id"] for p in q.pictures], ["A", "u", "text"])
+        for s in got: ids = [e.get("id") for e in s.iter() if e.get("id")]; self.assertEqual(sorted({*ids} & {"p", "f"}), ["f", "p"])
+        self.assertIn("A", [e.get("id") for e in got[1].iter()]); self.assertEqual([e.tag.rsplit("}")[-1] for e in got[1]], ["use", "defs"])
 
     def test_shapes_say_what_they_cannot(self):
         from figlib.shapes import Shapes
         with self.assertRaisesRegex(core.FigError, "star.*不是凸的"): self.shapes('<clipPath id="c"><path d="M0 0L50 40L90 0L50 90z"/></clipPath><g id="star" clip-path="url(#c)"><rect width="90" height="90"/></g>')
+        for body, why in (('<text style="font-size:2ch">x</text>', "长度"), ('<rect style="width:9px" height="9"/>', "CSS"), ('<text transform="skewX(30)">x</text>', "倾斜"), ('<path d="M0 0h9v9h-9z M5 5h9v9h-9z" fill-opacity=".5"/>', "重叠"), ('<image href="data:image/png;base64,AAAA" width="5" height="5"/>', "打不开")):
+            with self.assertRaisesRegex(core.FigError, why): self.shapes(body)
         with self.assertRaisesRegex(core.FigError, "图案"): self.shapes('<pattern id="p"/><rect width="9" height="9" fill="url(#p)"/>')
         q, _, _ = self.shapes('<radialGradient id="r"><stop stop-color="#fff"/><stop offset="1"/></radialGradient><ellipse cx="50" cy="50" rx="30" ry="9" fill="url(#r)"/>'); self.assertEqual(len(q.rough), 1)
 

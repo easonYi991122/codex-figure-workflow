@@ -33,6 +33,7 @@ def add_notes(files, text, ct):
     """演讲者备注：要有备注页、备注母版和它的主题。"""
     box = lambda i, kind, xf, body="": f'<p:sp><p:nvSpPr><p:cNvPr id="{i}" name="{kind}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="{kind}"{" idx=%s1%s" % (chr(34), chr(34)) if kind == "body" else ""}/></p:nvPr></p:nvSpPr><p:spPr>{xf}</p:spPr>{body}</p:sp>'
     at = lambda x, y, w, h: f'<a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+    text = re.sub(r"[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", text)  # 从 PDF 里复制来的控制字符，留着 PowerPoint 会打不开
     para = lambda t: f'<a:p><a:r><a:rPr lang="zh-CN" altLang="en-US"/><a:t>{escape(t, False)}</a:t></a:r></a:p>' if t.strip() else "<a:p/>"; page = lambda a, b: f"<p:cSld><p:spTree>{TREE}{a}{b}</p:spTree></p:cSld>"; txt = lambda x: f"<p:txBody><a:bodyPr/><a:lstStyle/>{x}</p:txBody>"
     files["ppt/notesMasters/notesMaster1.xml"] = HEAD + f'<p:notesMaster {NS}>{page(box(2, "sldImg", at(685800, 1143000, 5486400, 3086100)), box(3, "body", at(685800, 4400550, 5486400, 3600450), txt("<a:p/>")))}<p:clrMap {CMAP}/></p:notesMaster>'
     files["ppt/notesSlides/notesSlide1.xml"] = HEAD + f'<p:notes {NS}>{page(box(2, "sldImg", ""), box(3, "body", "", txt("".join(map(para, text.strip().splitlines())))))}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>'
