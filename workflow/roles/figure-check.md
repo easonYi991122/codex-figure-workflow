@@ -12,5 +12,7 @@
 
 缺图、缺参照或关键处看不清，记未核，退回补证。未核、草图、可用或有必改项均为 fix，写明位置、现象、目标、责任方和复查时应看见的变化。纯喜好留给作者。
 
-**组件** 只回报组件 id、所查文件 SHA-256、首读、对照证据、等级、pass / fix、问题及未核项。主控记录。
+**概念图标** 首读时盖住标题和文字，说出它画的是什么变化、过程或关系，和任务单的读图问题对照。只看得出画了什么东西、说不出它要表达什么，就是草图。
+
+**组件** 任务单写明是简单件的，评完级再照 `workflow/roles/layers-check.md` 查前后关系，写那份 `verdict.json`。只回报组件 id、所查文件 SHA-256、首读、对照证据、等级、pass / fix、问题及未核项。主控记录。
 **整图** 独立评主次、比例和组合效果，回报等级、首读和证据。写 `verdict.json`，保留 `verdict`（pass / fix）、`svg_sha256`（自己算 layout.svg）、`issues`（level 为 must_fix / suggest / taste，where、observed、target、owner）、`author_points`、`unchecked`。退回项列 must_fix，suggest 最多 5 条。

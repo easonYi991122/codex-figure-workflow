@@ -8,7 +8,7 @@
 - 实测（适用时给 measure.json、gaps.json）：
 - 仍有效的作者原话（逐字）、上一版（如有）：
 - 科学要求：`science/verdict.json`，正文摘录：`input/`
-- 只写入：整图 `figures/<图号>/r<n>/check/<figure 或 science>/`，组件只回报、不写文件。
+- 只写入：整图 `figures/<图号>/r<n>/check/<figure 或 science>/`。主体件只回报、不写文件；简单件（写明哪几件）另写前后关系到 `figures/<图号>/r<n>/check/layers/<名字>/`。
 
 不附绘制方自评或上次评级。
 
