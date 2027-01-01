@@ -324,7 +324,11 @@ class Gate(unittest.TestCase):
         d = make("G5"); self.assertEqual(fig("freeze", "G5")[0], 1); self.assertEqual([*d.glob("*final*")], []); confirm("G5", "final", "定稿", ["r1/layout/layout.svg"]); code, r = fig("freeze", "G5"); self.assertEqual(code, 0, r)
         out = TMP / r["dir"]; man = core.read_json(out / "manifest.json"); self.assertEqual(set(man["files"]), {"layout.svg", "render.png", "G5.pptx", "content_card.md", "state.json"})
         for n, h in man["files"].items(): self.assertEqual(core.sha256(out / n), h)
-        code, r2 = fig("freeze", "G5"); self.assertEqual((code, r2["dir"]), (0, r["dir"] + "_2")); self.assertEqual(core.read_json(out / "manifest.json"), man)
+        self.assertFalse(r["pptx"]["notes"]); said = "先讲 <a&b>\n\n再讲"; (d / core.NOTES).write_bytes(b"\xff\xfe\x00"); code, r2 = fig("freeze", "G5"); self.assertEqual(code, 2); self.assertNotIn(".tmp_final_", str(r2)); self.assertEqual(len([*d.glob("*final*")]), 1)  # 备注读不出来就不定稿，也不留半成品
+        (d / core.NOTES).write_text(said, encoding="utf-8")
+        code, r2 = fig("freeze", "G5"); self.assertTrue(r2["pptx"]["notes"]); self.assertEqual((TMP / r2["dir"] / core.NOTES).read_text(encoding="utf-8"), said)  # 归档的 PPT 也带讲稿
+        with zipfile.ZipFile(TMP / r2["dir"] / "G5.pptx") as z: self.assertIn("先讲 &lt;a&amp;b&gt;", z.read("ppt/notesSlides/notesSlide1.xml").decode())
+        self.assertEqual((code, r2["dir"]), (0, r["dir"] + "_2")); self.assertEqual(core.read_json(out / "manifest.json"), man)
         self.assertEqual(fig("status", "G5")[1]["step"], 10)
 
     def test_components_accumulate(self):

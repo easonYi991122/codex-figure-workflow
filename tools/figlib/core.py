@@ -411,6 +411,14 @@ def status(fig):
             "open_feedback": sum(f["status"] == "open" for f in fb), "final": sorted(p.name for p in d.glob("final_*") if p.is_dir())}
 
 
+NOTES = "讲稿备注.md"  # 放在 figures/<图号>/ 下，定稿的 PPT 自动带上
+
+
+def read_notes(p):
+    try: return Path(p).read_text(encoding="utf-8-sig").strip() or None
+    except (OSError, UnicodeDecodeError): raise FigError(f"读不到 {p}：文件不存在、正被别的程序占用，或不是 UTF-8 编码")
+
+
 @one_at_a_time
 def freeze(fig):
     from .pptx import write_pptx
@@ -424,13 +432,14 @@ def _freeze(fig, d, svg, write_pptx):
     if miss: raise FigError("还不能定稿：\n" + "\n".join("- " + m for m in miss), 1)
     base = f"final_{datetime.date.today():%Y%m%d}"; out, n = d / base, 1
     while out.exists(): n += 1; out = d / f"{base}_{n}"  # 同一天再定稿就加序号，不覆盖
-    png = svg.parent / "qa" / "render.png"
+    png = svg.parent / "qa" / "render.png"; notes = read_notes(d / NOTES) if (d / NOTES).is_file() else None
     tmp = Path(tempfile.mkdtemp(dir=d, prefix=".tmp_final_"))
     try:
         for f in (svg, png, d / "content_card.md", d / "state.json"): shutil.copyfile(f, tmp / f.name)
         q = need_json(png.parent / "measure.json")  # 复制的这一刻有没有别的命令正在换文件
         if (sha256(tmp / svg.name), sha256(tmp / png.name)) != (q.get("svg_sha256"), q.get("png_sha256")): raise FigError("定稿时文件正在变，等别的命令跑完再试")
-        ppt = write_pptx(tmp / svg.name, tmp / f"{fig}.pptx")
+        if (d / NOTES).is_file(): shutil.copyfile(d / NOTES, tmp / NOTES)
+        ppt = {**write_pptx(tmp / svg.name, tmp / f"{fig}.pptx", notes), "notes": bool(notes)}
         st = load_state(d)
         write_json(tmp / "manifest.json", {"figure": fig, "title": st.get("title", ""), "round": current_round(d), "at": now(),
                    "pptx": ppt, "files": {p.name: sha256(p) for p in sorted(tmp.iterdir())}, "test": any(c.get("by") != "author" for c in st["confirmations"])})

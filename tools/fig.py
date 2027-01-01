@@ -80,9 +80,7 @@ def cmd_zoom(a):
 def cmd_pptx(a):
     from figlib.pptx import told, write_pptx
     core.safe_out(a.out, a.svg, *([a.notes] if a.notes else []), kinds=(".pptx",))
-    try: notes = Path(a.notes).read_text(encoding="utf-8-sig") if a.notes else None
-    except (OSError, UnicodeDecodeError): raise FigError(f"读不到 {a.notes}")
-    r = write_pptx(a.svg, a.out, notes)
+    r = write_pptx(a.svg, a.out, core.read_notes(a.notes) if a.notes else None)
     return {"ok": True, "out": a.out, **r}, f"写好了：{a.out}\n{told(r)}", 0
 
 
@@ -161,7 +159,7 @@ def cmd_reply(a):
 def cmd_freeze(a):
     from figlib.pptx import told
     d = core.freeze(a.figure); out = core.show(d); r = core.read_json(d / "manifest.json")["pptx"]
-    return {"ok": True, "dir": out, "pptx": r}, f"定稿了：{out}/\nPPT 里 {told(r)}", 0
+    return {"ok": True, "dir": out, "pptx": r}, f"定稿了：{out}/\nPPT 里 {told(r)}\n" + ("演讲者备注已带上。" if r["notes"] else f"没带演讲者备注：figures/{a.figure}/{core.NOTES} 没有内容。"), 0
 
 
 def cmd_demo(a):

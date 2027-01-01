@@ -1,10 +1,16 @@
 # 角色：science-check（整图科学复核）
-先读 `workflow/roles/_common.md`、任务单。你没有参与绘制。只判断图说的对不对，不评美观，不改图。
+先读 `workflow/roles/_common.md`、任务单。你没有参与绘制，也没复核过这张图的前几轮。只判断图说的对不对，不评美观，不改图。
 
-1. 先看图，自己写下每个面板在说什么，再去读正文和 `science/verdict.json` 对照。
-2. 逐条核 `must_draw`、`must_not`、`schematic_only`。
-3. 重点查：箭头方向和先后；连接和接触；示意被画得像实测数据；相关画成因果；颜色或大小暗示了不该有的结论。
-4. 流程图和机制图逐条核必需的箭头，再找多余的箭头。
-5. 能用图注解决的写进 `caption_needs`。
+**什么算依据：** 原图、正文、原数据、能写出处的文献或教科书知识；作者说明的项目事实（例如“先加热再过滤”）也算，写明“作者说明”。
+**什么不算：** 作者对画法的意见、内容卡、讲稿备注、绘制说明、前几轮的复核结论。它们只说明想画成什么样，证明不了画得对。`science/verdict.json` 里只以这些为出处的条目，当作还没核过，重新找依据。按意见改了、意思却错了，照样写进 `must_fix`，并写清和哪条意见冲突。
 
-写 `verdict.json`：`verdict`（GO / NO_GO）、`svg_sha256`（自己算 layout.svg）、`science_sha256`（自己算这张图的 `science/verdict.json`）、`claims`（panel、claim、source、status）、`must_fix`、`caption_needs`、`unverified`。有 must_fix，或关键说法判断不了，就是 NO_GO。
+1. 先看图，自己写下每个面板在说什么，哪里容易读错、有两种读法，记进 `first_read`。先后关系按箭头读一遍，再按摆放位置读一遍，两遍不一样也记下。然后才去读正文和 `science/verdict.json` 对照。
+2. **有原图就和原图并排，从头到尾逐处比一遍，不只看本轮改的。** 增加、删掉、换掉的都列进 `changes`：对象、数量、方向、先后、归属、颜色所指、曲线和柱子的走势。每处写原来怎样、现在怎样、意思变没变、依据。意思变了又没有依据的，进 `must_fix`。原图本来就有的疑点不算本轮画错，写进 `unverified`，由主控逐条请作者定；作者看过仍要保留的也写在这里，不再进 `must_fix`。
+3. 逐条核 `must_draw`、`must_not`、`schematic_only`。
+4. 重点查：箭头方向和先后；连接和接触；示意被画得像实测数据；相关画成因果；颜色或大小暗示了不该有的结论。没有数据的曲线已在图注或讲稿写明是示意的，不因为样子像实测就判错；没写明，或画出了没有依据的数值、精度、结论才算。
+5. 流程图和机制图逐条核必需的箭头，再找多余的箭头。
+6. 同一套图里有同样的仪器或步骤时，核对配置和先后是否一致。
+7. **分清必须改和写图注。** 假设读者只看图，看不到图注和讲稿。本轮画的或改的地方，这样会读错意思的进 `must_fix`，写了图注也要改，例如先后或因果不对、原理不成立、多出原图没有的标准或结论、两样不相干的东西看着一一对应。`caption_needs` 只放图没画错、补一句更完整的，例如没有实测数据、颜色代表什么。
+8. 写结论前回头看 `first_read`：每个容易读错的地方都要有去处，进 `must_fix`、`unverified`，或写明为什么不会读错。画法喜好不算，不凑条数。
+
+写 `verdict.json`：`verdict`（GO / NO_GO）、`svg_sha256`（自己算 layout.svg）、`science_sha256`（自己算这张图的 `science/verdict.json`）、`first_read`（panel、reads_as、risk、went_to）、`claims`（panel、claim、source、status）、`changes`（panel、before、after、meaning、source；没有原图就写空）、`must_fix`、`caption_needs`、`unverified`。有 must_fix，或关键说法判断不了，就是 NO_GO。
